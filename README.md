@@ -16,7 +16,7 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
   - 流式输出，译文逐字出现。
   - “智能”模式：中文 → English，其他语言 → 简体中文；自动识别源文本语言，不依赖模型猜方向。
   - 也可以固定目标语言：简体中文、繁體中文、English、日本語、한국어。
-  - 可在设置中修改 API 地址、模型和 API Key。
+  - 默认模型为 `deepseek-flash`（DeepSeek-V4.1-Flash），翻译时自动关闭思考模式，兼顾速度、成本和译文质量；可在设置中修改 API 地址、模型和 API Key。
 - **上下文感知的选词翻译**：选中约 160 字以内的单词或短语时，自动读取前后最多约 240 字的少量上下文，让 AI 判断它在当前语境中的含义，只翻译选中内容。超过 160 字不会扩展上下文，避免把整篇文档发出去。原文卡片上会显示“已参考上下文”。
 - **不主动抢焦点**：双击复制触发的浮窗默认不激活窗口，不打断正在进行的输入；点击浮窗外自动收起，也可以“固定窗口”让它一直保留。
 - **位置控制**：固定窗口后，后续翻译新内容时窗口保持原位置、不再跟随光标。设置中还有“跟随选中位置”开关，可独立选择是否跟随；关闭后新内容在原位置刷新，重新出现时也保留上次位置。
@@ -35,7 +35,7 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
 ## 快速开始
 
 1. 运行 [`dist/Zhongyi.exe`](dist/Zhongyi.exe)。
-2. 如果本机还没有保存过 API Key，首次启动会自动打开设置窗口。填入 DeepSeek API Key（默认 API 地址 `https://api.deepseek.com`，模型 `deepseek-chat`），可先点“测试连接”，然后保存。
+2. 如果本机还没有保存过 API Key，首次启动会自动打开设置窗口。填入 DeepSeek API Key（默认 API 地址 `https://api.deepseek.com`，模型 `deepseek-flash`），可先点“测试连接”，然后保存。
 3. 在任意应用中选中一段文字，**连按两次 `Ctrl+C`**，译文浮窗会出现。如果只选中一个单词或短语，程序会自动结合它所在句子的前后文来翻译。
 4. 可选：在设置中为“全局快捷键”设置一个组合键，例如 `Ctrl+Alt+Q`。
 5. 托盘菜单中的“翻译剪贴板”可以直接翻译当前剪贴板文字。
@@ -95,7 +95,7 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
 - **界面**：WinForms，所有者绘制按钮、输入框、复选框、浮窗卡片全部自绘；无第三方 UI 库。
 - **编译器**：直接使用 .NET Framework 自带的 `csc.exe`（C# 5 语法），**不需要 .NET SDK、Visual Studio 或 NuGet**。
 - **体积**：单文件约 170 KB；空闲时常驻私有内存约 26 MB、工作集约 35 MB（随系统和使用情况浮动；首次使用上下文读取时会加载系统自带的 UI Automation 组件）。
-- **AI 接口**：DeepSeek 的 OpenAI 兼容 `POST /chat/completions`，SSE 流式解析；每次请求包含 `stream_options.include_usage` 以显示 token 用量。
+- **AI 接口**：DeepSeek 的 OpenAI 兼容 `POST /chat/completions`，SSE 流式解析；默认模型 `deepseek-flash`（DeepSeek-V4.1-Flash-1214），对支持思考开关的 V4 系列模型发送 `{"thinking":{"type":"disabled"}}`，避免翻译前生成思维链；每次请求包含 `stream_options.include_usage` 以显示 token 用量。
 - **安全**：API Key 通过 `ProtectedData.Protect`（DPAPI，CurrentUser）加密；程序不记录译文内容；只有设置 `ZHONGYI_DEBUG=1` 时才写入不含文本的元数据日志。
 - **全局能力**：
   - 剪贴板更新监听：`AddClipboardFormatListener` + `WM_CLIPBOARDUPDATE`。同一段文本在 80–800 ms 内被连续复制两次即触发翻译。
@@ -105,6 +105,10 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
 - **上下文读取**：短文本触发时优先在后台 STA 线程用 `UIAutomationClient` 的 `TextPattern` 读取选区和前后文（600 ms 超时）；如果应用没有 UIA 文本接口，则对 WPS / Word / 常见编辑器使用受控的键盘扩选回退（`Ctrl+Shift+Left/Right` 扩选、复制、恢复原选区）。上下文在客户端限制为前后各最多 240 字。
 - **单实例**：命名 `Mutex` + 命名事件；第二实例向第一实例发送激活信号，打开已有设置窗口。
 - **DPAPI 路径**：`%LOCALAPPDATA%\Zhongyi\settings.json`；日志同目录 `zhongyi.log`（正常使用不会生成）。
+
+### 模型选择
+
+默认模型是 `deepseek-flash`，对应当前 DeepSeek-V4.1-Flash（V4.1-Flash-1214）——官方主推的新一代 Flash 模型，速度和成本更适合桌面翻译场景；它同时支持思考模式，但翻译不需要推理解题，所以程序会关闭思考模式来降低延迟和输出 token。仍可在设置里手动填写其他模型（例如 `deepseek-v4-pro`）。旧版本保存的 `deepseek-chat` 会在加载配置时自动迁移到 `deepseek-flash`。
 
 ### 项目结构
 
@@ -156,14 +160,14 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 开发过程中在本机（Windows 11，1920×1080，100% 缩放）实际验证：
 
-- DeepSeek API：真实 Key 调用 `deepseek-chat` 成功；流式与非流式都验证通过；错误 Key 返回“API Key 无效”的中文错误卡片。
-- 上下文翻译（核心链路）：用真实 DeepSeek API 测试 `banks`：无上下文时译为“银行”，加上 “The river … were covered with spring flowers” 的上下文后译为“河岸”，换成金融上下文后仍为“银行”；模型只输出选中词，不带上下文内容。
+- DeepSeek API：真实 Key 调用 `deepseek-flash`（DeepSeek-V4.1-Flash）成功，流式与非流式都验证通过；翻译请求关闭思考模式（返回 `model=deepseek-flash`）；测试连接约 0.4 秒，单条翻译约 0.2–0.6 秒。错误 Key 返回“API Key 无效”的中文错误卡片。
+- 上下文翻译（核心链路）：用真实 `deepseek-flash` API 测试 `banks`：无上下文时译为“银行”，加上 “The river … were covered with spring flowers” 的上下文后译为“河岸”，换成金融上下文后仍为“银行”；模型只输出选中词，不带上下文内容。
 - 上下文取词组件：UIA 诊断程序在 Edge 页面中读到了选中词及其前后文；WPS 文字中验证了键盘扩选取前后文、再恢复原选区的步骤。
 - 浏览器：Microsoft Edge 打开本地页面，选中全文并连按两次 `Ctrl+C`，浮窗正确显示中文译文。
 - WPS 文字：在 WPS Writer 中打开 `.docx`，`Ctrl+A` 选中全文后连按两次 `Ctrl+C`，成功弹出英文译文。
 - 普通文本编辑器：使用标准编辑框测试桩模拟 txt/Markdown 编辑器，连续两次 `Ctrl+C` 成功。
 - 全局快捷键：在设置中录入 `Ctrl+Alt+Q` 并保存；选中文本后按快捷键取词翻译成功；取词后剪贴板中的哨兵文本和图片均被正确还原。
-- 设置项：API Key 的 DPAPI 加密保存/重新读取、连接测试、目标语言与主题切换保存、空 API Key 校验、开机启动写入/移除注册表、全局快捷键录入与保存、旧版配置缺少“跟随选中位置”字段时默认开启、该开关保存/读取。
+- 设置项：API Key 的 DPAPI 加密保存/重新读取、连接测试、目标语言与主题切换保存、空 API Key 校验、开机启动写入/移除注册表、全局快捷键录入与保存、旧版配置缺少“跟随选中位置”字段时默认开启、该开关保存/读取、旧版配置中的 `deepseek-chat` 自动迁移到 `deepseek-flash`。
 - 界面与显示：深色/浅色主题、系统主题解析、常规窗口与受限高度窗口（设置页 `AutoScroll` 兜底）、长译文（自定义深色滚动条、滚轮、轨道点击）、固定窗口、复制成功后反馈、托盘菜单显示与退出清理。
 - 稳定性：单实例（第二次启动唤起设置）、无 Key 首次启动自动打开设置、4000 字符截断与提示、重启后从 DPAPI 配置恢复并正常翻译。
 
@@ -176,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - 输入上限 4,000 字符，输出上限 4,096 tokens；超长输入会截断并提示，超长译文可滚动但可能不完整。
 - 上下文功能仅对 160 字以内的选区尝试读取，且最多读取前后约 240 字；如果应用不支持 UIA 文本接口、快捷键回退被拦截或焦点发生变化，会自动退回普通翻译。
 - 上下文取词的键盘回退依赖编辑器对方向键选区的正常处理（已实测 WPS 文字）；特殊输入模式、受保护文档或跨行选区可能导致读不到上下文。该回退只用于白名单内的编辑器、常见文本控件和非浏览器进程。
-- 默认适配 DeepSeek 的 `deepseek-chat`。如换成其他 OpenAI 兼容网关，需要该网关支持 `stream_options.include_usage` 或自行调整，并注意服务端可能返回非标准流格式。
+- 默认适配 DeepSeek 的 `deepseek-flash`（关闭思考模式）。如换成其他模型或 OpenAI 兼容网关，需要该网关支持 `stream_options.include_usage` 或自行调整，并注意服务端可能返回非标准流格式；`thinking` 开关只在模型名匹配 `deepseek-flash*` / `deepseek-v4*` 时发送。若手动选用会思考的模型，程序会忽略 `reasoning_content`，只显示最终译文。
 - 快捷键取词会向当前窗口发送 `Ctrl+C`；在终端中请先选中文本，或用默认的双击复制方式。
 - 程序没有代码签名，直接本地使用不受影响；若通过网络分发后首次运行遇到 SmartScreen，请选择“仍要运行”。
 - 需要网络连接才能翻译；DeepSeek API 调用会产生相应费用。

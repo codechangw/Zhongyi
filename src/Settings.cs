@@ -10,7 +10,7 @@ namespace Zhongyi
     {
         public string ApiKey = string.Empty;
         public string BaseUrl = "https://api.deepseek.com";
-        public string Model = "deepseek-chat";
+        public string Model = "deepseek-flash";
         public string Target = "auto";
         public bool DoubleCopy = true;
         public bool FollowSelection = true;
@@ -45,7 +45,7 @@ namespace Zhongyi
             if (string.IsNullOrWhiteSpace(BaseUrl)) BaseUrl = "https://api.deepseek.com";
             BaseUrl = BaseUrl.Trim();
             if (BaseUrl.IndexOf("://", StringComparison.Ordinal) < 0) BaseUrl = "https://" + BaseUrl;
-            if (string.IsNullOrWhiteSpace(Model)) Model = "deepseek-chat";
+            if (string.IsNullOrWhiteSpace(Model)) Model = "deepseek-flash";
             Model = Model.Trim();
             Target = Languages.Get(Target).Code;
             Theme = Themes.NormalizeMode(Theme);
@@ -132,6 +132,10 @@ namespace Zhongyi
                         }
                         if (!string.IsNullOrEmpty(dto.BaseUrl)) settings.BaseUrl = dto.BaseUrl;
                         if (!string.IsNullOrEmpty(dto.Model)) settings.Model = dto.Model;
+                        if (dto.Version < 2 && string.Equals(settings.Model, "deepseek-chat", StringComparison.OrdinalIgnoreCase))
+                        {
+                            settings.Model = "deepseek-flash";
+                        }
                         if (!string.IsNullOrEmpty(dto.Target)) settings.Target = dto.Target;
                         if (!string.IsNullOrEmpty(dto.Theme)) settings.Theme = dto.Theme;
                         if (dto.Hotkey != null) settings.Hotkey = dto.Hotkey;
@@ -164,7 +168,7 @@ namespace Zhongyi
         {
             settings.Normalize();
             SettingsDto dto = new SettingsDto();
-            dto.Version = 1;
+            dto.Version = 2;
             dto.ApiKeyProtected = string.IsNullOrEmpty(settings.ApiKey) ? string.Empty : Protect(settings.ApiKey);
             dto.BaseUrl = settings.BaseUrl;
             dto.Model = settings.Model;

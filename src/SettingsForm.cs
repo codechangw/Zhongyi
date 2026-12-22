@@ -192,11 +192,12 @@ namespace Zhongyi
 
             _modelField = new InputField(palette, palette.Window);
             _modelField.SetAccessibleName("模型");
-            _modelField.Placeholder = "deepseek-chat";
+            _modelField.Placeholder = "deepseek-flash";
             _modelField.Value = _initial.Model;
             _modelField.Font = Ui.Body(13f);
             _modelField.Bounds = ContentRect(ModelX, UrlFieldY, ModelW, UrlFieldH);
             _contentPanel.Controls.Add(_modelField);
+            _tips.SetToolTip(_modelField, "默认 deepseek-flash（DeepSeek-V4.1-Flash）；翻译时自动关闭思考模式");
 
             _testButton = new ThemeButton(palette, palette.Window, ButtonKind.Ghost);
             _testButton.Text = "测试连接";

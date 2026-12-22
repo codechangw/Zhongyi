@@ -54,7 +54,7 @@ namespace Zhongyi
         {
             _apiKey = (settings.ApiKey ?? string.Empty).Trim();
             _baseUrl = settings.BaseUrl;
-            _model = string.IsNullOrWhiteSpace(settings.Model) ? "deepseek-chat" : settings.Model.Trim();
+            _model = string.IsNullOrWhiteSpace(settings.Model) ? "deepseek-flash" : settings.Model.Trim();
         }
 
         private static HttpClient CreateHttpClient()
@@ -101,7 +101,8 @@ namespace Zhongyi
             }
             LanguageOption target = Languages.Get(resolvedTarget);
             bool hasContext = context != null && context.HasAny;
-            Diag.Debug("Translate request: target=" + target.Code + ", chars=" + sourceText.Length.ToString() +
+            Diag.Debug("Translate request: model=" + _model + ", target=" + target.Code + ", chars=" + sourceText.Length.ToString() +
+                       ", thinking=" + (SupportsThinkingSwitch(_model) ? "disabled" : "provider-default") +
                        ", context=" + (hasContext ? "yes" : "no") +
                        (hasContext ? " (before=" + context.Before.Length.ToString() + ", after=" + context.After.Length.ToString() + ")" : string.Empty));
             string systemPrompt = BuildSystemPrompt(target, hasContext);
@@ -305,6 +306,12 @@ namespace Zhongyi
             payload["temperature"] = 0.2;
             payload["max_tokens"] = maxTokens;
             payload["stream"] = stream;
+            if (SupportsThinkingSwitch(_model))
+            {
+                Dictionary<string, object> thinking = new Dictionary<string, object>();
+                thinking["type"] = "disabled";
+                payload["thinking"] = thinking;
+            }
             if (stream)
             {
                 Dictionary<string, object> options = new Dictionary<string, object>();
@@ -323,6 +330,20 @@ namespace Zhongyi
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(stream ? "text/event-stream" : "application/json"));
             request.Headers.ExpectContinue = false;
             return request;
+        }
+
+        /// <summary>
+        /// V4-family models think by default. Translation needs a fast, single-pass answer, so
+        /// disable thinking for models that expose the OpenAI-format thinking switch.
+        /// </summary>
+        private static bool SupportsThinkingSwitch(string model)
+        {
+            if (string.IsNullOrEmpty(model)) return false;
+            string normalized = model.Trim().ToLowerInvariant();
+            return normalized == "deepseek-flash" ||
+                   normalized == "deepseek-v4-pro" ||
+                   normalized.StartsWith("deepseek-flash", StringComparison.Ordinal) ||
+                   normalized.StartsWith("deepseek-v4", StringComparison.Ordinal);
         }
 
         private static async Task<string> ReadBodySafelyAsync(HttpResponseMessage response)
