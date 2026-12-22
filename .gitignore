@@ -1,0 +1,12 @@
+# Local build artefacts and developer-only test files
+.vs/
+bin/
+obj/
+tests/
+*.user
+*.suo
+*.pdb
+*.log
+*.tmp
+
+# Keep the portable release binary in dist/Zhongyi.exe.
