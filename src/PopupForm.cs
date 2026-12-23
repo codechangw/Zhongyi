@@ -35,6 +35,7 @@ namespace Zhongyi
         private const int FooterGapLogical = 12;
         private const int FooterHLogical = 36;
         private const int BottomPadLogical = 14;
+        private const string ExplanationHeading = "【解释】";
 
         private readonly Action _openSettings;
         private readonly Action _clipboardWritten;
@@ -70,6 +71,9 @@ namespace Zhongyi
         private SelectionContext _context;
         private bool _contextUsed;
         private string _translation = string.Empty;
+        private string _explanation = string.Empty;
+        private bool _explainRequested;
+        private bool _explanationHeaderAppended;
         private string _errorMessage = string.Empty;
         private string _statusText = string.Empty;
         private Color _statusColor;
@@ -331,6 +335,9 @@ namespace Zhongyi
             _modelUsed = string.Empty;
             _dotPhase = 0;
             _translation = string.Empty;
+            _explanation = string.Empty;
+            _explainRequested = false;
+            _explanationHeaderAppended = false;
             _errorMessage = string.Empty;
             _statusText = string.Empty;
             _statusColor = Palette.TextMuted;
@@ -415,7 +422,10 @@ namespace Zhongyi
             _cts = new CancellationTokenSource();
             CancellationTokenSource cts = _cts;
             _state = PopupState.Loading;
+            _explainRequested = _settings.ExplainSelection;
             _translation = string.Empty;
+            _explanation = string.Empty;
+            _explanationHeaderAppended = false;
             _errorMessage = string.Empty;
             _retryAllowed = true;
             _totalTokens = 0;
@@ -436,30 +446,59 @@ namespace Zhongyi
             Task task = RunTranslationAsync(client, cts, source, target);
         }
 
+        private void EnsureStreamingVisible()
+        {
+            if (_state != PopupState.Loading) return;
+            _state = PopupState.Streaming;
+            _dotsTimer.Stop();
+            _resultBox.Visible = true;
+            _resultBox.Text = string.Empty;
+            _statusText = "正在翻译…";
+            _statusColor = Palette.TextMuted;
+            UpdateActionButtons();
+            Invalidate();
+        }
+
+        private string BuildResultDisplayText()
+        {
+            if (string.IsNullOrEmpty(_explanation)) return _translation;
+            if (string.IsNullOrEmpty(_translation)) return ExplanationHeading + "\n" + _explanation;
+            return _translation + "\n\n" + ExplanationHeading + "\n" + _explanation;
+        }
+
         private async Task RunTranslationAsync(DeepSeekClient client, CancellationTokenSource cts, string source, string target)
         {
             try
             {
-                TranslationResult result = await client.TranslateAsync(source, target, _context,
+                TranslationResult result = await client.TranslateAsync(source, target, _context, _explainRequested,
                     delegate(string delta)
                     {
                         if (!ReferenceEquals(cts, _cts)) return;
-                        if (_state == PopupState.Loading)
-                        {
-                            _state = PopupState.Streaming;
-                            _dotsTimer.Stop();
-                            _resultBox.Visible = true;
-                            _resultBox.Text = string.Empty;
-                            _statusText = "正在翻译…";
-                            _statusColor = Palette.TextMuted;
-                            UpdateActionButtons();
-                            Invalidate();
-                        }
+                        EnsureStreamingVisible();
                         if (!string.IsNullOrEmpty(delta))
                         {
                             _resultBox.AppendText(delta);
                             UpdateScrollOverlay();
                         }
+                    },
+                    delegate(string delta)
+                    {
+                        if (!ReferenceEquals(cts, _cts)) return;
+                        EnsureStreamingVisible();
+                        if (string.IsNullOrEmpty(delta)) return;
+                        if (!_explanationHeaderAppended)
+                        {
+                            if (_resultBox.TextLength > 0) _resultBox.AppendText("\n\n");
+                            _resultBox.AppendText(ExplanationHeading + "\n");
+                            _explanationHeaderAppended = true;
+                            _explanation = string.Empty;
+                            _statusText = "正在生成解释…";
+                            _statusColor = Palette.TextMuted;
+                            Invalidate();
+                        }
+                        _resultBox.AppendText(delta);
+                        _explanation += delta;
+                        UpdateScrollOverlay();
                     },
                     delegate(int total)
                     {
@@ -473,15 +512,22 @@ namespace Zhongyi
                 _dotsTimer.Stop();
                 _state = PopupState.Done;
                 _translation = result.Text ?? string.Empty;
+                _explanation = result.Explanation ?? string.Empty;
                 _modelUsed = result.Model ?? string.Empty;
                 _totalTokens = result.TotalTokens;
                 _outputTruncated = result.Truncated;
-                _resultBox.Text = _translation;
+                _resultBox.Text = BuildResultDisplayText();
                 _resultBox.Visible = true;
-                _statusColor = _outputTruncated ? Palette.Warning : Palette.TextMuted;
+                _statusColor = Palette.TextMuted;
                 if (_outputTruncated)
                 {
-                    _statusText = "译文达到长度上限";
+                    _statusText = "输出达到长度上限";
+                    _statusColor = Palette.Warning;
+                }
+                else if (_explainRequested && _explanation.Length == 0)
+                {
+                    _statusText = "未生成解释";
+                    _statusColor = Palette.Warning;
                 }
                 else if (_totalTokens > 0)
                 {
@@ -489,7 +535,7 @@ namespace Zhongyi
                 }
                 else
                 {
-                    _statusText = "翻译完成";
+                    _statusText = _explainRequested ? "翻译与解释完成" : "翻译完成";
                 }
                 UpdateActionButtons();
                 PrepareLayoutForState();
@@ -795,7 +841,7 @@ namespace Zhongyi
             int resultWidth = Math.Max(1, width - padX * 2);
             if (_resultBox.Width != resultWidth) _resultBox.Width = resultWidth;
             _resultBox.Height = Dpi.S(MaxResultHLogical);
-            _resultBox.Text = _translation;
+            _resultBox.Text = BuildResultDisplayText();
             _resultBox.Select(0, 0);
             Point position = _resultBox.GetPositionFromCharIndex(_resultBox.TextLength);
             int height = position.Y + _resultBox.Font.Height + Dpi.S(14);
@@ -1168,16 +1214,27 @@ namespace Zhongyi
                 Drawing.Wrapped | TextFormatFlags.EndEllipsis);
         }
 
+        private string ResultCaption()
+        {
+            if (_sourceText.Length == 0) return "提示";
+            if (_state == PopupState.Error) return "译文";
+            if (_explainRequested && (_explanation.Length > 0 || _state == PopupState.Loading || _state == PopupState.Streaming))
+            {
+                return "译文与解释";
+            }
+            return "译文";
+        }
+
         private void DrawCaption(Graphics g)
         {
-            string caption = _sourceText.Length > 0 ? "译文" : "提示";
+            string caption = ResultCaption();
             int left = Dpi.S(PadXLogical);
             int right = _width - Dpi.S(PadXLogical);
             Rectangle captionRect = new Rectangle(left, _captionTop, right - left, _captionFont.Height);
             if (_statusText.Length > 0)
             {
                 Size statusSize = Drawing.Measure(g, _statusText, _statusFont);
-                int statusWidth = Math.Min(statusSize.Width + Dpi.S(2), Math.Max(0, right - left - Dpi.S(74)));
+                int statusWidth = Math.Min(statusSize.Width + Dpi.S(2), Math.Max(0, right - left - Dpi.S(92)));
                 Rectangle statusRect = new Rectangle(right - statusWidth, _captionTop, statusWidth, _captionFont.Height);
                 TextRenderer.DrawText(g, _statusText, _statusFont, statusRect, _statusColor,
                     Drawing.SingleLine | TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);

@@ -15,6 +15,7 @@ namespace Zhongyi
         public bool DoubleCopy = true;
         public string TriggerHotkey = "Ctrl+C";
         public bool FollowSelection = true;
+        public bool ExplainSelection = true;
         public string Hotkey = string.Empty;
         public bool AutoStart = false;
         public string Theme = "system";
@@ -34,6 +35,7 @@ namespace Zhongyi
             copy.DoubleCopy = DoubleCopy;
             copy.TriggerHotkey = TriggerHotkey;
             copy.FollowSelection = FollowSelection;
+            copy.ExplainSelection = ExplainSelection;
             copy.Hotkey = Hotkey;
             copy.AutoStart = AutoStart;
             copy.Theme = Theme;
@@ -73,6 +75,7 @@ namespace Zhongyi
         public bool DoubleCopy { get; set; }
         public string TriggerHotkey { get; set; }
         public bool? FollowSelection { get; set; }
+        public bool? ExplainSelection { get; set; }
         public string Hotkey { get; set; }
         public bool AutoStart { get; set; }
         public string Theme { get; set; }
@@ -150,6 +153,7 @@ namespace Zhongyi
                         if (dto.TriggerHotkey != null) settings.TriggerHotkey = dto.TriggerHotkey;
                         settings.DoubleCopy = dto.DoubleCopy;
                         if (dto.FollowSelection.HasValue) settings.FollowSelection = dto.FollowSelection.Value;
+                        if (dto.ExplainSelection.HasValue) settings.ExplainSelection = dto.ExplainSelection.Value;
                         settings.AutoStart = dto.AutoStart;
                     }
                 }
@@ -177,7 +181,7 @@ namespace Zhongyi
         {
             settings.Normalize();
             SettingsDto dto = new SettingsDto();
-            dto.Version = 3;
+            dto.Version = 4;
             dto.ApiKeyProtected = string.IsNullOrEmpty(settings.ApiKey) ? string.Empty : Protect(settings.ApiKey);
             dto.BaseUrl = settings.BaseUrl;
             dto.Model = settings.Model;
@@ -185,6 +189,7 @@ namespace Zhongyi
             dto.DoubleCopy = settings.DoubleCopy;
             dto.TriggerHotkey = settings.TriggerHotkey;
             dto.FollowSelection = settings.FollowSelection;
+            dto.ExplainSelection = settings.ExplainSelection;
             dto.Hotkey = settings.Hotkey;
             dto.AutoStart = settings.AutoStart;
             dto.Theme = settings.Theme;

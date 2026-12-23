@@ -12,7 +12,7 @@ namespace Zhongyi
         private const int LogicalWidth = 540;
         private const int HeaderHLogical = 78;
         private const int FooterHLogical = 86;
-        private const int ContentHLogical = 500;
+        private const int ContentHLogical = 540;
         private const int XLeft = 28;
         private const int XRight = 512;
         private const int ContentWidth = 484;
@@ -51,18 +51,19 @@ namespace Zhongyi
         private const int TriggerH = 30;
         private const int FollowX = 350;
         private const int FollowW = 162;
-        private const int HotkeyY = 296;
+        private const int ExplainY = 294;
+        private const int HotkeyY = 336;
         private const int HotkeyH = 38;
         private const int HotkeyX = 112;
         private const int HotkeyW = 238;
         private const int HotkeyHintX = 358;
-        private const int HotkeyHintY = 299;
+        private const int HotkeyHintY = 339;
         private const int HotkeyHintW = 154;
         private const int HotkeyHintH = 32;
-        private const int Sec3Y = 354;
-        private const int ThemeY = 376;
-        private const int AutoStartY = 424;
-        private const int InfoY = 468;
+        private const int Sec3Y = 394;
+        private const int ThemeY = 416;
+        private const int AutoStartY = 464;
+        private const int InfoY = 508;
         private const int InfoH = 18;
 
         private static readonly string[] ThemeCodes = new string[] { "system", "light", "dark" };
@@ -83,6 +84,7 @@ namespace Zhongyi
         private readonly ThemedCheckBox _doubleCopyCheck;
         private readonly HotkeyField _triggerField;
         private readonly ThemedCheckBox _followCheck;
+        private readonly ThemedCheckBox _explainCheck;
         private readonly ThemedCheckBox _autoStartCheck;
         private readonly HotkeyField _hotkeyField;
         private readonly Dictionary<string, ThemeButton> _targetChips = new Dictionary<string, ThemeButton>();
@@ -236,6 +238,12 @@ namespace Zhongyi
             _contentPanel.Controls.Add(_followCheck);
             _tips.SetToolTip(_followCheck, "关闭后，翻译新内容时窗口留在原位置；固定窗口时始终不跟随。");
 
+            _explainCheck = new ThemedCheckBox(palette, palette.Window, "附带解释（说明选中内容的意思）");
+            _explainCheck.Checked = _initial.ExplainSelection;
+            _explainCheck.Bounds = ContentRect(XLeft, ExplainY, ContentWidth, 26);
+            _contentPanel.Controls.Add(_explainCheck);
+            _tips.SetToolTip(_explainCheck, "开启后，译文下方会用简体中文解释选中内容在当前语境中的含义，尤其适合专业术语、缩写和行业黑话。默认开启。");
+
             _hotkeyField = new HotkeyField(palette, palette.Window);
             _hotkeyField.Value = _initial.Hotkey;
             _hotkeyField.Bounds = ContentRect(HotkeyX, HotkeyY, HotkeyW, HotkeyH);
@@ -281,6 +289,7 @@ namespace Zhongyi
             _doubleCopyCheck.CheckedChanged += GeneralControlChanged;
             _triggerField.HotkeyChanged += HotkeyChanged;
             _followCheck.CheckedChanged += GeneralControlChanged;
+            _explainCheck.CheckedChanged += GeneralControlChanged;
             _autoStartCheck.CheckedChanged += GeneralControlChanged;
             _hotkeyField.HotkeyChanged += HotkeyChanged;
 
@@ -313,6 +322,7 @@ namespace Zhongyi
             _doubleCopyCheck.TabIndex = order++;
             _triggerField.TabIndex = order++;
             _followCheck.TabIndex = order++;
+            _explainCheck.TabIndex = order++;
             _hotkeyField.TabIndex = order++;
             for (int i = 0; i < ThemeCodes.Length; i++)
             {
@@ -832,6 +842,7 @@ namespace Zhongyi
             next.DoubleCopy = _doubleCopyCheck.Checked;
             next.TriggerHotkey = triggerSpec.Text;
             next.FollowSelection = _followCheck.Checked;
+            next.ExplainSelection = _explainCheck.Checked;
             next.Hotkey = hotkey;
             next.AutoStart = _autoStartCheck.Checked;
             next.Theme = _themeMode;
