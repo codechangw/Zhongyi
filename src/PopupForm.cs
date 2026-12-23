@@ -46,6 +46,7 @@ namespace Zhongyi
         private readonly ThemeButton _closeButton;
         private readonly ThemeButton _retryButton;
         private readonly ThemeButton _copyButton;
+        private readonly ThemeButton _copySourceButton;
         private readonly ResultBox _resultBox;
         private readonly ScrollOverlay _scrollOverlay;
 
@@ -63,6 +64,7 @@ namespace Zhongyi
         private AppSettings _settings = AppSettings.CreateDefault();
         private PopupState _state = PopupState.Idle;
         private string _sourceText = string.Empty;
+        private string _sourceCopyText = string.Empty;
         private string _sourcePreview = string.Empty;
         private bool _inputTruncated;
         private SelectionContext _context;
@@ -80,6 +82,7 @@ namespace Zhongyi
         private bool _presenting;
         private bool _hasLastLocation;
         private bool _copyFeedback;
+        private bool _sourceCopyFeedback;
         private int _dotPhase;
         private int _totalTokens;
         private string _modelUsed = string.Empty;
@@ -181,6 +184,14 @@ namespace Zhongyi
             _copyButton.Font = Ui.Body(13f, FontStyle.Bold);
             _copyButton.Click += CopyClicked;
 
+            _copySourceButton = new ThemeButton(palette, palette.Surface, ButtonKind.Secondary);
+            _copySourceButton.Glyph = Glyphs.Copy;
+            _copySourceButton.GlyphSize = 13f;
+            _copySourceButton.CornerRadius = 10f;
+            _copySourceButton.Text = "复制原文";
+            _copySourceButton.AccessibleName = "复制原文";
+            _copySourceButton.Click += CopySourceClicked;
+
             _resultBox = new ResultBox();
             _resultBox.BorderStyle = BorderStyle.None;
             _resultBox.BackColor = palette.Surface;
@@ -206,6 +217,7 @@ namespace Zhongyi
             Controls.Add(_closeButton);
             Controls.Add(_retryButton);
             Controls.Add(_copyButton);
+            Controls.Add(_copySourceButton);
             _scrollOverlay.BringToFront();
 
             _tips.SetToolTip(_pinButton, "固定窗口（新内容不移动）");
@@ -213,6 +225,7 @@ namespace Zhongyi
             _tips.SetToolTip(_closeButton, "关闭");
             _tips.SetToolTip(_retryButton, "重新翻译");
             _tips.SetToolTip(_copyButton, "复制译文");
+            _tips.SetToolTip(_copySourceButton, "复制完整原文");
 
             _dotsTimer = new System.Windows.Forms.Timer();
             _dotsTimer.Interval = 420;
@@ -232,13 +245,14 @@ namespace Zhongyi
             if (IsDisposed) return;
             CancelCurrentRequest();
             StopTransientTimers();
-            ResetCopyButton();
+            ResetCopyButtons();
             BeginPresent(settings, activate);
             _context = context;
             _contextUsed = context != null && context.HasAny;
 
             string raw = text ?? string.Empty;
             raw = raw.Trim();
+            _sourceCopyText = raw;
             _inputTruncated = false;
             if (raw.Length > DeepSeekClient.MaxInputChars)
             {
@@ -289,9 +303,10 @@ namespace Zhongyi
             if (IsDisposed) return;
             CancelCurrentRequest();
             StopTransientTimers();
-            ResetCopyButton();
+            ResetCopyButtons();
             BeginPresent(settings, activate);
             _sourceText = string.Empty;
+            _sourceCopyText = string.Empty;
             _sourcePreview = string.Empty;
             _inputTruncated = false;
             _sourceLines = 1;
@@ -305,6 +320,7 @@ namespace Zhongyi
             _anchorCursor = Cursor.Position;
             _presenting = true;
             _sourceText = string.Empty;
+            _sourceCopyText = string.Empty;
             _sourcePreview = string.Empty;
             _inputTruncated = false;
             _context = null;
@@ -547,7 +563,7 @@ namespace Zhongyi
             if (IsDisposed) return;
             CancelCurrentRequest();
             StopTransientTimers();
-            ResetCopyButton();
+            ResetCopyButtons();
             _dotPhase = 0;
             _resultBox.Visible = false;
             _scrollOverlay.Visible = false;
@@ -607,7 +623,7 @@ namespace Zhongyi
             if (string.IsNullOrEmpty(_sourceText)) return;
             if (_state == PopupState.Loading || _state == PopupState.Streaming) return;
             StopTransientTimers();
-            ResetCopyButton();
+            ResetCopyButtons();
             _outputTruncated = false;
             _totalTokens = 0;
             _errorMessage = string.Empty;
@@ -627,11 +643,17 @@ namespace Zhongyi
             CopyTranslation();
         }
 
+        private void CopySourceClicked(object sender, EventArgs e)
+        {
+            CopySource();
+        }
+
         private void CopyTranslation()
         {
             if (_state != PopupState.Done || string.IsNullOrEmpty(_translation)) return;
             if (_clipboardWritten != null) _clipboardWritten();
             bool ok = ClipboardHelper.SetText(_translation);
+            ResetSourceCopyButton();
             _copyFeedback = true;
             _copyButton.Text = ok ? "已复制" : "复制失败";
             _copyButton.Glyph = ok ? Glyphs.Check : Glyphs.Copy;
@@ -640,7 +662,21 @@ namespace Zhongyi
             _copyFeedbackTimer.Start();
         }
 
-        private void ResetCopyButton()
+        private void CopySource()
+        {
+            if (string.IsNullOrEmpty(_sourceCopyText)) return;
+            if (_clipboardWritten != null) _clipboardWritten();
+            bool ok = ClipboardHelper.SetText(_sourceCopyText);
+            ResetTranslationCopyButton();
+            _sourceCopyFeedback = true;
+            _copySourceButton.Text = ok ? "已复制" : "复制失败";
+            _copySourceButton.Glyph = ok ? Glyphs.Check : Glyphs.Copy;
+            _copySourceButton.AccessibleName = _copySourceButton.Text;
+            _copyFeedbackTimer.Stop();
+            _copyFeedbackTimer.Start();
+        }
+
+        private void ResetTranslationCopyButton()
         {
             _copyFeedback = false;
             if (_copyButton == null) return;
@@ -649,11 +685,26 @@ namespace Zhongyi
             _copyButton.AccessibleName = "复制译文";
         }
 
+        private void ResetSourceCopyButton()
+        {
+            _sourceCopyFeedback = false;
+            if (_copySourceButton == null) return;
+            _copySourceButton.Text = "复制原文";
+            _copySourceButton.Glyph = Glyphs.Copy;
+            _copySourceButton.AccessibleName = "复制原文";
+        }
+
+        private void ResetCopyButtons()
+        {
+            ResetTranslationCopyButton();
+            ResetSourceCopyButton();
+        }
+
         private void CopyFeedbackTick(object sender, EventArgs e)
         {
             _copyFeedbackTimer.Stop();
-            if (!_copyFeedback) return;
-            ResetCopyButton();
+            if (!_copyFeedback && !_sourceCopyFeedback) return;
+            ResetCopyButtons();
             UpdateActionButtons();
         }
 
@@ -672,6 +723,10 @@ namespace Zhongyi
             if (_copyButton != null)
             {
                 _copyButton.Enabled = _state == PopupState.Done && !string.IsNullOrEmpty(_translation);
+            }
+            if (_copySourceButton != null)
+            {
+                _copySourceButton.Enabled = !string.IsNullOrEmpty(_sourceCopyText);
             }
             if (_retryButton != null)
             {
@@ -808,9 +863,11 @@ namespace Zhongyi
 
             int copyWidth = Dpi.S(106);
             int retryWidth = Dpi.S(34);
+            int copySourceWidth = Dpi.S(104);
             int footerButtonH = Dpi.S(FooterHLogical);
             _copyButton.SetBounds(_width - padX - copyWidth, footerTop, copyWidth, footerButtonH);
             _retryButton.SetBounds(_copyButton.Left - Dpi.S(6) - retryWidth, footerTop, retryWidth, footerButtonH);
+            _copySourceButton.SetBounds(_retryButton.Left - Dpi.S(6) - copySourceWidth, footerTop, copySourceWidth, footerButtonH);
 
             _resultBox.Bounds = _resultRect;
             _resultBox.Visible = _state == PopupState.Done || _state == PopupState.Streaming;
@@ -1183,7 +1240,7 @@ namespace Zhongyi
         private void DrawFooter(Graphics g)
         {
             int left = Dpi.S(PadXLogical);
-            int right = _retryButton.Left - Dpi.S(10);
+            int right = _copySourceButton.Left - Dpi.S(10);
             if (right <= left) return;
             Rectangle hintRect = new Rectangle(left, _footerTop, right - left, Dpi.S(FooterHLogical));
             TextRenderer.DrawText(g, "AI 生成内容仅供参考", _footerFont, hintRect, Palette.TextMuted,

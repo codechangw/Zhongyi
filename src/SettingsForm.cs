@@ -44,9 +44,13 @@ namespace Zhongyi
         private const int ChipsH = 32;
         private const int ChipsX = 104;
         private const int DoubleCopyY = 260;
-        private const int DoubleCopyW = 280;
-        private const int FollowX = 318;
-        private const int FollowW = 192;
+        private const int DoubleCopyW = 124;
+        private const int TriggerX = 158;
+        private const int TriggerY = 258;
+        private const int TriggerW = 186;
+        private const int TriggerH = 30;
+        private const int FollowX = 350;
+        private const int FollowW = 162;
         private const int HotkeyY = 296;
         private const int HotkeyH = 38;
         private const int HotkeyX = 112;
@@ -77,6 +81,7 @@ namespace Zhongyi
         private readonly InputField _baseUrlField;
         private readonly InputField _modelField;
         private readonly ThemedCheckBox _doubleCopyCheck;
+        private readonly HotkeyField _triggerField;
         private readonly ThemedCheckBox _followCheck;
         private readonly ThemedCheckBox _autoStartCheck;
         private readonly HotkeyField _hotkeyField;
@@ -212,10 +217,18 @@ namespace Zhongyi
             // --- Translation options ---------------------------------------
             AddTargetChips();
 
-            _doubleCopyCheck = new ThemedCheckBox(palette, palette.Window, "连按两次 Ctrl+C 翻译选中文字");
+            _doubleCopyCheck = new ThemedCheckBox(palette, palette.Window, "连按两次触发");
             _doubleCopyCheck.Checked = _initial.DoubleCopy;
             _doubleCopyCheck.Bounds = ContentRect(XLeft, DoubleCopyY, DoubleCopyW, 26);
             _contentPanel.Controls.Add(_doubleCopyCheck);
+            _tips.SetToolTip(_doubleCopyCheck, "启用后，连按两次右侧快捷键即可翻译选中文字。");
+
+            _triggerField = new HotkeyField(palette, palette.Window);
+            _triggerField.AccessibleName = "连按两次触发的快捷键";
+            _triggerField.Value = _initial.TriggerHotkey;
+            _triggerField.Bounds = ContentRect(TriggerX, TriggerY, TriggerW, TriggerH);
+            _contentPanel.Controls.Add(_triggerField);
+            _tips.SetToolTip(_triggerField, "连按两次此快捷键触发翻译。默认 Ctrl+C 通过复制检测，不占用复制键；改成其他组合键后由中译独占，单次按下不会传给其他程序。");
 
             _followCheck = new ThemedCheckBox(palette, palette.Window, "跟随选中位置");
             _followCheck.Checked = _initial.FollowSelection;
@@ -266,6 +279,7 @@ namespace Zhongyi
             _baseUrlField.ValueChanged += ConnectionFieldChanged;
             _modelField.ValueChanged += ConnectionFieldChanged;
             _doubleCopyCheck.CheckedChanged += GeneralControlChanged;
+            _triggerField.HotkeyChanged += HotkeyChanged;
             _followCheck.CheckedChanged += GeneralControlChanged;
             _autoStartCheck.CheckedChanged += GeneralControlChanged;
             _hotkeyField.HotkeyChanged += HotkeyChanged;
@@ -297,6 +311,7 @@ namespace Zhongyi
                 if (_targetChips.TryGetValue(Languages.All[i].Code, out button)) button.TabIndex = order++;
             }
             _doubleCopyCheck.TabIndex = order++;
+            _triggerField.TabIndex = order++;
             _followCheck.TabIndex = order++;
             _hotkeyField.TabIndex = order++;
             for (int i = 0; i < ThemeCodes.Length; i++)
@@ -519,7 +534,7 @@ namespace Zhongyi
             TextRenderer.DrawText(g, "中译设置", _titleFont, titleRect, Palette.Text,
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             Rectangle subtitleRect = new Rectangle(textX, Dpi.S(43), Dpi.S(420), Dpi.S(18));
-            TextRenderer.DrawText(g, "选中文字，连按两次 Ctrl+C 即可翻译", _subtitleFont, subtitleRect, Palette.TextMuted,
+            TextRenderer.DrawText(g, "选中文字，连按两次快捷键即可翻译", _subtitleFont, subtitleRect, Palette.TextMuted,
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
 
             // Footer
@@ -772,15 +787,40 @@ namespace Zhongyi
                 return;
             }
             string hotkey = _hotkeyField.Value;
+            HotkeySpec globalSpec = null;
             if (hotkey.Length > 0)
             {
-                HotkeySpec spec;
-                if (!HotkeySpec.TryParse(hotkey, out spec))
+                if (!HotkeySpec.TryParse(hotkey, out globalSpec))
                 {
                     SetFooterError("快捷键格式不正确");
                     _hotkeyField.Focus();
                     return;
                 }
+            }
+            string trigger = _triggerField.Value;
+            if (trigger.Length == 0)
+            {
+                if (_doubleCopyCheck.Checked)
+                {
+                    SetFooterError("请设置连按两次触发的快捷键");
+                    _triggerField.Focus();
+                    return;
+                }
+                trigger = "Ctrl+C";
+            }
+            HotkeySpec triggerSpec;
+            if (!HotkeySpec.TryParse(trigger, out triggerSpec))
+            {
+                SetFooterError("连按两次触发的快捷键格式不正确");
+                _triggerField.Focus();
+                return;
+            }
+            if (_doubleCopyCheck.Checked && globalSpec != null &&
+                string.Equals(globalSpec.Text, triggerSpec.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                SetFooterError("连按两次的快捷键不能与全局快捷键相同");
+                _triggerField.Focus();
+                return;
             }
 
             if (_testing) CancelTest();
@@ -790,6 +830,7 @@ namespace Zhongyi
             next.Model = model;
             next.Target = _target;
             next.DoubleCopy = _doubleCopyCheck.Checked;
+            next.TriggerHotkey = triggerSpec.Text;
             next.FollowSelection = _followCheck.Checked;
             next.Hotkey = hotkey;
             next.AutoStart = _autoStartCheck.Checked;

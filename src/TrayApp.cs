@@ -13,6 +13,9 @@ namespace Zhongyi
     internal sealed class TrayApp : ApplicationContext
     {
         private const int HotkeyId = 0x5A59;
+        private const int DoubleTriggerHotkeyId = 0x5A5A;
+        private const double DoublePressMinMs = 80;
+        private const double DoublePressMaxMs = 1000;
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "Zhongyi";
 
@@ -38,10 +41,19 @@ namespace Zhongyi
                     _app.OnClipboardUpdate();
                     return;
                 }
-                if (m.Msg == Native.WM_HOTKEY && m.WParam.ToInt32() == HotkeyId)
+                if (m.Msg == Native.WM_HOTKEY)
                 {
-                    _app.OnHotkey();
-                    return;
+                    int id = m.WParam.ToInt32();
+                    if (id == HotkeyId)
+                    {
+                        _app.OnHotkey();
+                        return;
+                    }
+                    if (id == DoubleTriggerHotkeyId)
+                    {
+                        _app.OnDoubleTriggerHotkey();
+                        return;
+                    }
                 }
                 if (m.Msg == Native.WM_APP_ACTIVATE)
                 {
@@ -111,6 +123,9 @@ namespace Zhongyi
         private Timer _startupTimer;
         private bool _hotkeyRegistered;
         private string _registeredHotkey = string.Empty;
+        private bool _triggerHotkeyRegistered;
+        private string _registeredTriggerHotkey = string.Empty;
+        private DateTime _lastTriggerHotkeyAt = DateTime.MinValue;
         private bool _exiting;
         private bool _systemEventsHooked;
         private string _lastClipText;
@@ -164,6 +179,16 @@ namespace Zhongyi
                     Diag.Error("Unable to register hotkey at startup: " + error);
                 }
             }
+            string startupTriggerError = null;
+            if (IsCustomTriggerEnabled(_settings))
+            {
+                string error;
+                if (!TryRegisterTriggerHotkey(_settings.TriggerHotkey, out error))
+                {
+                    startupTriggerError = error;
+                    Diag.Error("Unable to register double-trigger hotkey at startup: " + error);
+                }
+            }
 
             RebuildTrayMenu();
             HookSystemEvents();
@@ -179,6 +204,10 @@ namespace Zhongyi
             if (startupHotkeyError != null)
             {
                 Notify("全局快捷键未启用", startupHotkeyError, ToolTipIcon.Warning);
+            }
+            if (startupTriggerError != null)
+            {
+                Notify("连按两次快捷键未启用", startupTriggerError, ToolTipIcon.Warning);
             }
         }
 
@@ -215,12 +244,38 @@ namespace Zhongyi
             }
         }
 
+        private string TriggerName
+        {
+            get { return string.IsNullOrEmpty(_settings.TriggerHotkey) ? "Ctrl+C" : _settings.TriggerHotkey; }
+        }
+
+        private static bool IsCustomTriggerEnabled(AppSettings settings)
+        {
+            return settings != null && settings.DoubleCopy &&
+                   !string.Equals(settings.TriggerHotkey ?? string.Empty, "Ctrl+C", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsClipboardDoubleCopyEnabled(AppSettings settings)
+        {
+            return settings != null && settings.DoubleCopy &&
+                   string.Equals(settings.TriggerHotkey ?? string.Empty, "Ctrl+C", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool SameHotkey(string first, string second)
+        {
+            HotkeySpec firstSpec;
+            HotkeySpec secondSpec;
+            return HotkeySpec.TryParse(first ?? string.Empty, out firstSpec) &&
+                   HotkeySpec.TryParse(second ?? string.Empty, out secondSpec) &&
+                   string.Equals(firstSpec.Text, secondSpec.Text, StringComparison.OrdinalIgnoreCase);
+        }
+
         private string BuildTrayText()
         {
             string text;
             if (_settings.DoubleCopy)
             {
-                text = "中译 · 选中文字后连按两次 Ctrl+C 翻译";
+                text = "中译 · 选中文字后连按两次 " + TriggerName + " 翻译";
             }
             else if (!string.IsNullOrEmpty(_settings.Hotkey))
             {
@@ -262,7 +317,7 @@ namespace Zhongyi
             ToolStripMenuItem translate = MenuItem("翻译剪贴板");
             translate.Click += delegate { TranslateClipboardClicked(); };
 
-            _doubleCopyItem = MenuItem("连按两次 Ctrl+C 触发翻译");
+            _doubleCopyItem = MenuItem("连按两次 " + TriggerName + " 触发翻译");
             _doubleCopyItem.Click += ToggleDoubleCopyClicked;
 
             _autoStartItem = MenuItem("开机自动启动");
@@ -306,7 +361,7 @@ namespace Zhongyi
         {
             if (_doubleCopyItem != null)
             {
-                _doubleCopyItem.Text = (_settings.DoubleCopy ? "✓  " : "　　") + "连按两次 Ctrl+C 触发翻译";
+                _doubleCopyItem.Text = (_settings.DoubleCopy ? "✓  " : "　　") + "连按两次 " + TriggerName + " 触发翻译";
             }
             if (_autoStartItem != null)
             {
@@ -372,40 +427,58 @@ namespace Zhongyi
             }
         }
 
-        private bool TryRegisterHotkey(string spec, out string error)
+        private bool TryRegisterHotkeyCore(int id, HotkeySpec hotkey, string label, out string error)
         {
             error = null;
-            if (string.IsNullOrEmpty(spec))
-            {
-                _hotkeyRegistered = false;
-                _registeredHotkey = string.Empty;
-                return true;
-            }
-            HotkeySpec hotkey;
-            if (!HotkeySpec.TryParse(spec, out hotkey))
-            {
-                _hotkeyRegistered = false;
-                _registeredHotkey = string.Empty;
-                error = "快捷键格式不正确。";
-                return false;
-            }
             if (_window == null || _window.Handle == IntPtr.Zero)
             {
                 error = "窗口尚未就绪。";
                 return false;
             }
-            if (!Native.RegisterHotKey(_window.Handle, HotkeyId, hotkey.Modifiers | Native.MOD_NOREPEAT, hotkey.VirtualKey))
+            if (!Native.RegisterHotKey(_window.Handle, id, hotkey.Modifiers | Native.MOD_NOREPEAT, hotkey.VirtualKey))
             {
                 int code = Marshal.GetLastWin32Error();
-                if (code == 1409) error = "该快捷键已被其他程序占用。";
-                else error = "无法注册该快捷键（错误代码 " + code.ToString() + "）。";
-                _hotkeyRegistered = false;
-                _registeredHotkey = string.Empty;
-                Diag.Debug("RegisterHotKey failed: " + code.ToString());
+                if (code == 1409) error = label + "已被其他程序占用。";
+                else error = "无法注册" + label + "（错误代码 " + code.ToString() + "）。";
+                Diag.Debug("RegisterHotKey failed for " + label + ": " + code.ToString());
                 return false;
             }
+            return true;
+        }
+
+        private bool TryRegisterHotkey(string spec, out string error)
+        {
+            error = null;
+            _hotkeyRegistered = false;
+            _registeredHotkey = string.Empty;
+            if (string.IsNullOrEmpty(spec)) return true;
+            HotkeySpec hotkey;
+            if (!HotkeySpec.TryParse(spec, out hotkey))
+            {
+                error = "快捷键格式不正确。";
+                return false;
+            }
+            if (!TryRegisterHotkeyCore(HotkeyId, hotkey, "全局快捷键", out error)) return false;
             _hotkeyRegistered = true;
             _registeredHotkey = hotkey.Text;
+            return true;
+        }
+
+        private bool TryRegisterTriggerHotkey(string spec, out string error)
+        {
+            error = null;
+            _triggerHotkeyRegistered = false;
+            _registeredTriggerHotkey = string.Empty;
+            if (string.IsNullOrEmpty(spec)) return true;
+            HotkeySpec hotkey;
+            if (!HotkeySpec.TryParse(spec, out hotkey))
+            {
+                error = "连按两次的快捷键格式不正确。";
+                return false;
+            }
+            if (!TryRegisterHotkeyCore(DoubleTriggerHotkeyId, hotkey, "连按两次快捷键", out error)) return false;
+            _triggerHotkeyRegistered = true;
+            _registeredTriggerHotkey = hotkey.Text;
             return true;
         }
 
@@ -419,15 +492,35 @@ namespace Zhongyi
             _registeredHotkey = string.Empty;
         }
 
-        private void RestoreOldHotkey(bool oldWasRegistered, string oldHotkey)
+        private void UnregisterCurrentTriggerHotkey()
+        {
+            if (_triggerHotkeyRegistered && _window != null && _window.Handle != IntPtr.Zero)
+            {
+                try { Native.UnregisterHotKey(_window.Handle, DoubleTriggerHotkeyId); } catch { }
+            }
+            _triggerHotkeyRegistered = false;
+            _registeredTriggerHotkey = string.Empty;
+            _lastTriggerHotkeyAt = DateTime.MinValue;
+        }
+
+        private void RestoreHotkeys(bool oldWasRegistered, string oldHotkey, bool oldTriggerWasRegistered, string oldTriggerHotkey)
         {
             UnregisterCurrentHotkey();
+            UnregisterCurrentTriggerHotkey();
             if (oldWasRegistered && !string.IsNullOrEmpty(oldHotkey))
             {
                 string ignored;
                 if (!TryRegisterHotkey(oldHotkey, out ignored))
                 {
                     Diag.Error("Unable to restore the previous hotkey.");
+                }
+            }
+            if (oldTriggerWasRegistered && !string.IsNullOrEmpty(oldTriggerHotkey))
+            {
+                string ignored;
+                if (!TryRegisterTriggerHotkey(oldTriggerHotkey, out ignored))
+                {
+                    Diag.Error("Unable to restore the previous double-trigger hotkey.");
                 }
             }
         }
@@ -456,20 +549,44 @@ namespace Zhongyi
 
             string oldHotkey = _registeredHotkey;
             bool oldWasRegistered = _hotkeyRegistered;
+            string oldTriggerHotkey = _registeredTriggerHotkey;
+            bool oldTriggerWasRegistered = _triggerHotkeyRegistered;
             string newHotkey = next.Hotkey ?? string.Empty;
-            bool hotkeyChanged = !string.Equals(oldHotkey, newHotkey, StringComparison.OrdinalIgnoreCase) ||
-                                 (newHotkey.Length > 0 && !oldWasRegistered);
+            string newTriggerHotkey = IsCustomTriggerEnabled(next) ? (next.TriggerHotkey ?? string.Empty) : string.Empty;
 
-            if (hotkeyChanged)
+            if (next.DoubleCopy && newHotkey.Length > 0 && SameHotkey(newHotkey, next.TriggerHotkey))
+            {
+                return "连按两次的快捷键不能与全局快捷键相同。";
+            }
+
+            bool hotkeyChanged = !string.Equals(oldHotkey, newHotkey, StringComparison.OrdinalIgnoreCase) ||
+                                 (newHotkey.Length > 0 && !oldWasRegistered) ||
+                                 (newHotkey.Length == 0 && oldWasRegistered);
+            bool triggerHotkeyChanged = !string.Equals(oldTriggerHotkey, newTriggerHotkey, StringComparison.OrdinalIgnoreCase) ||
+                                        (newTriggerHotkey.Length > 0 && !oldTriggerWasRegistered) ||
+                                        (newTriggerHotkey.Length == 0 && oldTriggerWasRegistered);
+            bool registrationsChanged = hotkeyChanged || triggerHotkeyChanged;
+
+            if (registrationsChanged)
             {
                 UnregisterCurrentHotkey();
+                UnregisterCurrentTriggerHotkey();
                 if (newHotkey.Length > 0)
                 {
                     string hotkeyError;
                     if (!TryRegisterHotkey(newHotkey, out hotkeyError))
                     {
-                        RestoreOldHotkey(oldWasRegistered, oldHotkey);
+                        RestoreHotkeys(oldWasRegistered, oldHotkey, oldTriggerWasRegistered, oldTriggerHotkey);
                         return hotkeyError;
+                    }
+                }
+                if (newTriggerHotkey.Length > 0)
+                {
+                    string triggerError;
+                    if (!TryRegisterTriggerHotkey(newTriggerHotkey, out triggerError))
+                    {
+                        RestoreHotkeys(oldWasRegistered, oldHotkey, oldTriggerWasRegistered, oldTriggerHotkey);
+                        return triggerError;
                     }
                 }
             }
@@ -483,7 +600,7 @@ namespace Zhongyi
                 }
                 catch (Exception ex)
                 {
-                    RestoreOldHotkey(oldWasRegistered, oldHotkey);
+                    if (registrationsChanged) RestoreHotkeys(oldWasRegistered, oldHotkey, oldTriggerWasRegistered, oldTriggerHotkey);
                     return "无法设置开机自动启动：" + ex.Message;
                 }
             }
@@ -498,7 +615,7 @@ namespace Zhongyi
                 {
                     try { SetAutoStart(_settings.AutoStart); } catch { }
                 }
-                RestoreOldHotkey(oldWasRegistered, oldHotkey);
+                if (registrationsChanged) RestoreHotkeys(oldWasRegistered, oldHotkey, oldTriggerWasRegistered, oldTriggerHotkey);
                 return "无法保存设置：" + ex.Message;
             }
 
@@ -506,6 +623,7 @@ namespace Zhongyi
             _settings = next;
             _lastClipText = null;
             _lastClipAt = DateTime.MinValue;
+            _lastTriggerHotkeyAt = DateTime.MinValue;
 
             Palette resolved = Themes.Resolve(_settings.Theme);
             bool paletteChanged = !ReferenceEquals(resolved, _palette);
@@ -523,7 +641,11 @@ namespace Zhongyi
 
             if (string.IsNullOrEmpty(previous.ApiKey) && !string.IsNullOrEmpty(_settings.ApiKey))
             {
-                Notify("中译已就绪", "选中文字后连按两次 Ctrl+C 即可翻译。", ToolTipIcon.Info);
+                string readyText;
+                if (_settings.DoubleCopy) readyText = "选中文字后连按两次 " + TriggerName + " 即可翻译。";
+                else if (!string.IsNullOrEmpty(_settings.Hotkey)) readyText = "选中文字后按 " + _settings.Hotkey + " 即可翻译。";
+                else readyText = "点击托盘菜单中的“翻译剪贴板”即可开始。";
+                Notify("中译已就绪", readyText, ToolTipIcon.Info);
             }
             return null;
         }
@@ -623,7 +745,7 @@ namespace Zhongyi
                 _lastClipAt = DateTime.MinValue;
                 return;
             }
-            if (!_settings.DoubleCopy)
+            if (!IsClipboardDoubleCopyEnabled(_settings))
             {
                 _lastClipText = null;
                 return;
@@ -654,14 +776,43 @@ namespace Zhongyi
             _lastClipAt = now;
         }
 
+        private bool CanStartSelectionTrigger()
+        {
+            if (_exiting) return false;
+            if (_keyboardContextBusy) return false;
+            if (IsForegroundOurs()) return false;
+            if (_settingsForm != null && _settingsForm.Visible) return false;
+            return true;
+        }
+
         private void OnHotkey()
         {
-            if (_exiting) return;
-            if (_keyboardContextBusy) return;
-            if (IsForegroundOurs()) return;
-            if (_settingsForm != null && _settingsForm.Visible) return;
+            if (!CanStartSelectionTrigger()) return;
             int requestId = ++_selectionRequestId;
-            TranslateSelectionViaHotkeyAsync(requestId);
+            TranslateSelectionViaHotkeyAsync(requestId, true);
+        }
+
+        private void OnDoubleTriggerHotkey()
+        {
+            if (!CanStartSelectionTrigger())
+            {
+                _lastTriggerHotkeyAt = DateTime.MinValue;
+                return;
+            }
+            DateTime now = DateTime.UtcNow;
+            if (_lastTriggerHotkeyAt != DateTime.MinValue)
+            {
+                double elapsed = (now - _lastTriggerHotkeyAt).TotalMilliseconds;
+                if (elapsed >= DoublePressMinMs && elapsed <= DoublePressMaxMs)
+                {
+                    _lastTriggerHotkeyAt = DateTime.MinValue;
+                    Diag.Debug("Double-trigger hotkey.");
+                    int requestId = ++_selectionRequestId;
+                    TranslateSelectionViaHotkeyAsync(requestId, false);
+                    return;
+                }
+            }
+            _lastTriggerHotkeyAt = now;
         }
 
         private bool IsForegroundOurs()
@@ -673,7 +824,7 @@ namespace Zhongyi
             return pid == _currentPid;
         }
 
-        private async void TranslateSelectionViaHotkeyAsync(int requestId)
+        private async void TranslateSelectionViaHotkeyAsync(int requestId, bool activate)
         {
             _ignoreClipboardUntil = DateTime.UtcNow.AddSeconds(4);
             _lastClipText = null;
@@ -721,11 +872,11 @@ namespace Zhongyi
             if (_exiting || requestId != _selectionRequestId) return;
             if (text != null)
             {
-                ShowSelectionWithContextAsync(text, true, requestId);
+                ShowSelectionWithContextAsync(text, activate, requestId);
             }
             else
             {
-                ShowPopupError(error ?? "未检测到选中的文本。", true);
+                ShowPopupError(error ?? "未检测到选中的文本。", activate);
             }
         }
 
@@ -912,6 +1063,7 @@ namespace Zhongyi
             {
             }
             UnregisterCurrentHotkey();
+            UnregisterCurrentTriggerHotkey();
             if (_startupTimer != null)
             {
                 try { _startupTimer.Stop(); _startupTimer.Dispose(); } catch { }

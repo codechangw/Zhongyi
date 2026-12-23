@@ -13,6 +13,7 @@ namespace Zhongyi
         public string Model = "deepseek-flash";
         public string Target = "auto";
         public bool DoubleCopy = true;
+        public string TriggerHotkey = "Ctrl+C";
         public bool FollowSelection = true;
         public string Hotkey = string.Empty;
         public bool AutoStart = false;
@@ -31,6 +32,7 @@ namespace Zhongyi
             copy.Model = Model;
             copy.Target = Target;
             copy.DoubleCopy = DoubleCopy;
+            copy.TriggerHotkey = TriggerHotkey;
             copy.FollowSelection = FollowSelection;
             copy.Hotkey = Hotkey;
             copy.AutoStart = AutoStart;
@@ -53,6 +55,11 @@ namespace Zhongyi
             HotkeySpec parsed = null;
             if (Hotkey.Length > 0 && !HotkeySpec.TryParse(Hotkey, out parsed)) Hotkey = string.Empty;
             if (Hotkey.Length > 0) Hotkey = parsed.Text;
+            if (string.IsNullOrWhiteSpace(TriggerHotkey)) TriggerHotkey = "Ctrl+C";
+            TriggerHotkey = TriggerHotkey.Trim();
+            HotkeySpec triggerSpec = null;
+            if (!HotkeySpec.TryParse(TriggerHotkey, out triggerSpec)) TriggerHotkey = "Ctrl+C";
+            else TriggerHotkey = triggerSpec.Text;
         }
     }
 
@@ -64,6 +71,7 @@ namespace Zhongyi
         public string Model { get; set; }
         public string Target { get; set; }
         public bool DoubleCopy { get; set; }
+        public string TriggerHotkey { get; set; }
         public bool? FollowSelection { get; set; }
         public string Hotkey { get; set; }
         public bool AutoStart { get; set; }
@@ -139,6 +147,7 @@ namespace Zhongyi
                         if (!string.IsNullOrEmpty(dto.Target)) settings.Target = dto.Target;
                         if (!string.IsNullOrEmpty(dto.Theme)) settings.Theme = dto.Theme;
                         if (dto.Hotkey != null) settings.Hotkey = dto.Hotkey;
+                        if (dto.TriggerHotkey != null) settings.TriggerHotkey = dto.TriggerHotkey;
                         settings.DoubleCopy = dto.DoubleCopy;
                         if (dto.FollowSelection.HasValue) settings.FollowSelection = dto.FollowSelection.Value;
                         settings.AutoStart = dto.AutoStart;
@@ -168,12 +177,13 @@ namespace Zhongyi
         {
             settings.Normalize();
             SettingsDto dto = new SettingsDto();
-            dto.Version = 2;
+            dto.Version = 3;
             dto.ApiKeyProtected = string.IsNullOrEmpty(settings.ApiKey) ? string.Empty : Protect(settings.ApiKey);
             dto.BaseUrl = settings.BaseUrl;
             dto.Model = settings.Model;
             dto.Target = settings.Target;
             dto.DoubleCopy = settings.DoubleCopy;
+            dto.TriggerHotkey = settings.TriggerHotkey;
             dto.FollowSelection = settings.FollowSelection;
             dto.Hotkey = settings.Hotkey;
             dto.AutoStart = settings.AutoStart;
