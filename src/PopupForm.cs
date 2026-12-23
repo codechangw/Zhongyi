@@ -25,6 +25,12 @@ namespace Zhongyi
         private const int HeaderTopLogical = 14;
         private const int HeaderHLogical = 30;
         private const int SourceTopLogical = 54;
+        private const int AutoSourceLinesLogical = 2;
+        private const int ManualSourceLinesLogical = 4;
+        private const int SourceTopPadLogical = 9;
+        private const int SourceBottomPadLogical = 9;
+        private const int SourceCaptionGapLogical = 4;
+        private const int SourceSidePadLogical = 12;
         private const int DividerGapLogical = 12;
         private const int CaptionGapTopLogical = 11;
         private const int CaptionGapBottomLogical = 7;
@@ -39,15 +45,20 @@ namespace Zhongyi
 
         private readonly Action _openSettings;
         private readonly Action _clipboardWritten;
+        private readonly Action _openManualInput;
         private readonly ToolTip _tips;
         private readonly System.Windows.Forms.Timer _dotsTimer;
         private readonly System.Windows.Forms.Timer _copyFeedbackTimer;
         private readonly ThemeButton _pinButton;
+        private readonly ThemeButton _manualButton;
         private readonly ThemeButton _settingsButton;
         private readonly ThemeButton _closeButton;
-        private readonly ThemeButton _retryButton;
+        private readonly ThemeButton _translateButton;
         private readonly ThemeButton _copyButton;
         private readonly ThemeButton _copySourceButton;
+        private readonly ResultBox _sourceBox;
+        private readonly Label _sourcePlaceholder;
+        private readonly ScrollOverlay _sourceScrollOverlay;
         private readonly ResultBox _resultBox;
         private readonly ScrollOverlay _scrollOverlay;
 
@@ -66,7 +77,10 @@ namespace Zhongyi
         private PopupState _state = PopupState.Idle;
         private string _sourceText = string.Empty;
         private string _sourceCopyText = string.Empty;
-        private string _sourcePreview = string.Empty;
+        private string _baseInput = string.Empty;
+        private string _contextInput;
+        private bool _manualMode;
+        private bool _suppressSourceEvents;
         private bool _inputTruncated;
         private SelectionContext _context;
         private bool _contextUsed;
@@ -79,7 +93,6 @@ namespace Zhongyi
         private Color _statusColor;
         private CancellationTokenSource _cts;
         private bool _pinned;
-        private bool _retryAllowed;
         private bool _outputTruncated;
         private bool _closingForExit;
         private bool _activateOnShow;
@@ -90,7 +103,7 @@ namespace Zhongyi
         private int _dotPhase;
         private int _totalTokens;
         private string _modelUsed = string.Empty;
-        private int _sourceLines = 1;
+        private int _sourceLineHeight;
 
         private Point _anchorCursor;
         private DateTime _shownAt;
@@ -109,11 +122,12 @@ namespace Zhongyi
         private Native.HookProc _mouseHookProc;
         private IntPtr _mouseHook = IntPtr.Zero;
 
-        public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten)
+        public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten, Action openManualInput = null)
             : base(palette, 14, true)
         {
             _openSettings = openSettings;
             _clipboardWritten = clipboardWritten;
+            _openManualInput = openManualInput;
             if (appIcon != null) Icon = appIcon;
 
             Text = "中译";
@@ -150,6 +164,16 @@ namespace Zhongyi
             _pinButton.TabStop = false;
             _pinButton.Click += PinClicked;
 
+            _manualButton = new ThemeButton(palette, palette.Surface, ButtonKind.Ghost);
+            _manualButton.IconOnly = true;
+            _manualButton.Glyph = Glyphs.Add;
+            _manualButton.GlyphSize = 15f;
+            _manualButton.CornerRadius = 9f;
+            _manualButton.Text = "手动输入翻译";
+            _manualButton.AccessibleName = "手动输入翻译";
+            _manualButton.TabStop = false;
+            _manualButton.Click += ManualInputClicked;
+
             _settingsButton = new ThemeButton(palette, palette.Surface, ButtonKind.Ghost);
             _settingsButton.IconOnly = true;
             _settingsButton.Glyph = Glyphs.Settings;
@@ -170,14 +194,12 @@ namespace Zhongyi
             _closeButton.TabStop = false;
             _closeButton.Click += CloseClicked;
 
-            _retryButton = new ThemeButton(palette, palette.Surface, ButtonKind.Ghost);
-            _retryButton.IconOnly = true;
-            _retryButton.Glyph = Glyphs.Refresh;
-            _retryButton.GlyphSize = 15f;
-            _retryButton.CornerRadius = 10f;
-            _retryButton.Text = "重新翻译";
-            _retryButton.AccessibleName = "重新翻译";
-            _retryButton.Click += RetryClicked;
+            _translateButton = new ThemeButton(palette, palette.Surface, ButtonKind.Secondary);
+            _translateButton.CornerRadius = 10f;
+            _translateButton.Text = "翻译";
+            _translateButton.AccessibleName = "翻译";
+            _translateButton.Font = Ui.Body(13f, FontStyle.Bold);
+            _translateButton.Click += TranslateClicked;
 
             _copyButton = new ThemeButton(palette, palette.Surface, ButtonKind.Primary);
             _copyButton.Glyph = Glyphs.Copy;
@@ -195,6 +217,39 @@ namespace Zhongyi
             _copySourceButton.Text = "复制原文";
             _copySourceButton.AccessibleName = "复制原文";
             _copySourceButton.Click += CopySourceClicked;
+
+            _sourceBox = new ResultBox();
+            _sourceBox.BorderStyle = BorderStyle.None;
+            _sourceBox.BackColor = palette.SurfaceAlt;
+            _sourceBox.ForeColor = palette.Text;
+            _sourceBox.Font = _sourceFont;
+            _sourceBox.ReadOnly = false;
+            _sourceBox.DetectUrls = false;
+            _sourceBox.WordWrap = true;
+            _sourceBox.ScrollBars = RichTextBoxScrollBars.Vertical;
+            _sourceBox.TabStop = true;
+            _sourceBox.AccessibleName = "原文输入框";
+            _sourceBox.Visible = false;
+            _sourceBox.ShortcutsEnabled = true;
+            _sourceBox.Scrolled += SourceBoxScrolled;
+            _sourceBox.TextChanged += SourceBoxTextChanged;
+            _sourceBox.Enter += SourceBoxFocusChanged;
+            _sourceBox.Leave += SourceBoxFocusChanged;
+
+            _sourcePlaceholder = new Label();
+            _sourcePlaceholder.AutoSize = false;
+            _sourcePlaceholder.BackColor = palette.SurfaceAlt;
+            _sourcePlaceholder.ForeColor = palette.TextMuted;
+            _sourcePlaceholder.Font = _sourceFont;
+            _sourcePlaceholder.TextAlign = ContentAlignment.TopLeft;
+            _sourcePlaceholder.Text = "输入或粘贴要翻译的文字…";
+            _sourcePlaceholder.UseMnemonic = false;
+            _sourcePlaceholder.TabStop = false;
+            _sourcePlaceholder.Cursor = Cursors.IBeam;
+            _sourcePlaceholder.Visible = false;
+            _sourcePlaceholder.Click += SourcePlaceholderClicked;
+
+            _sourceScrollOverlay = new ScrollOverlay(_sourceBox, palette, palette.SurfaceAlt, palette.Border);
 
             _resultBox = new ResultBox();
             _resultBox.BorderStyle = BorderStyle.None;
@@ -214,22 +269,29 @@ namespace Zhongyi
 
             _scrollOverlay = new ScrollOverlay(_resultBox, palette);
 
+            Controls.Add(_sourceBox);
+            Controls.Add(_sourcePlaceholder);
+            Controls.Add(_sourceScrollOverlay);
             Controls.Add(_resultBox);
             Controls.Add(_scrollOverlay);
             Controls.Add(_pinButton);
+            Controls.Add(_manualButton);
             Controls.Add(_settingsButton);
             Controls.Add(_closeButton);
-            Controls.Add(_retryButton);
+            Controls.Add(_translateButton);
             Controls.Add(_copyButton);
             Controls.Add(_copySourceButton);
+            _sourceScrollOverlay.BringToFront();
             _scrollOverlay.BringToFront();
 
             _tips.SetToolTip(_pinButton, "固定窗口（新内容不移动）");
+            _tips.SetToolTip(_manualButton, "手动输入翻译");
             _tips.SetToolTip(_settingsButton, "设置");
             _tips.SetToolTip(_closeButton, "关闭");
-            _tips.SetToolTip(_retryButton, "重新翻译");
+            _tips.SetToolTip(_translateButton, "翻译（Ctrl+Enter）");
             _tips.SetToolTip(_copyButton, "复制译文");
             _tips.SetToolTip(_copySourceButton, "复制完整原文");
+            _tips.SetToolTip(_sourceBox, "可直接编辑；Ctrl+Enter 翻译");
 
             _dotsTimer = new System.Windows.Forms.Timer();
             _dotsTimer.Interval = 420;
@@ -251,33 +313,36 @@ namespace Zhongyi
             StopTransientTimers();
             ResetCopyButtons();
             BeginPresent(settings, activate);
-            _context = context;
-            _contextUsed = context != null && context.HasAny;
+            ReleaseSourceFocus();
 
-            string raw = text ?? string.Empty;
-            raw = raw.Trim();
-            _sourceCopyText = raw;
-            _inputTruncated = false;
-            if (raw.Length > DeepSeekClient.MaxInputChars)
+            string full = (text ?? string.Empty).Trim();
+            _sourceCopyText = full;
+            string display = full;
+            bool truncated = false;
+            if (display.Length > DeepSeekClient.MaxInputChars)
             {
                 int cut = DeepSeekClient.MaxInputChars;
-                if (char.IsHighSurrogate(raw[cut - 1])) cut--;
-                raw = raw.Substring(0, cut);
-                _inputTruncated = true;
+                if (char.IsHighSurrogate(display[cut - 1])) cut--;
+                display = display.Substring(0, cut);
+                truncated = true;
             }
-            if (raw.Length == 0)
+            _inputTruncated = truncated;
+            if (display.Length == 0)
             {
-                ShowPreparedError("没有可翻译的文本。", false);
+                ShowPreparedError("没有可翻译的文本。");
                 return;
             }
-            _sourceText = raw;
-            _sourcePreview = FlattenPreview(raw);
+            _sourceText = display;
+            _baseInput = display;
+            _context = context;
+            _contextUsed = context != null && context.HasAny;
+            _contextInput = display;
+            SetSourceTextSilently(display);
 
             if (string.IsNullOrEmpty(_settings.ApiKey))
             {
                 _state = PopupState.Error;
                 _errorMessage = "尚未配置 DeepSeek API Key。\n点击右上角的设置按钮，填入 API Key 后即可开始翻译。";
-                _retryAllowed = false;
                 _statusText = "等待配置";
                 _statusColor = Palette.Danger;
                 _translation = string.Empty;
@@ -291,7 +356,6 @@ namespace Zhongyi
             _state = PopupState.Loading;
             _translation = string.Empty;
             _errorMessage = string.Empty;
-            _retryAllowed = true;
             _statusText = "正在连接…";
             _statusColor = Palette.TextMuted;
             _resultBox.Text = string.Empty;
@@ -302,6 +366,42 @@ namespace Zhongyi
             StartRequest();
         }
 
+        public void PresentManual(AppSettings settings, bool activate)
+        {
+            if (IsDisposed) return;
+            CancelCurrentRequest();
+            StopTransientTimers();
+            ResetCopyButtons();
+            BeginPresent(settings, activate);
+            _manualMode = true;
+            if (_sourceBox != null) _sourceBox.TabStop = true;
+            _state = PopupState.Idle;
+            _explainRequested = _settings.ExplainSelection;
+            _sourceText = string.Empty;
+            _sourceCopyText = string.Empty;
+            _baseInput = string.Empty;
+            _contextInput = null;
+            _inputTruncated = false;
+            _errorMessage = string.Empty;
+            _translation = string.Empty;
+            _explanation = string.Empty;
+            _resultBox.Visible = false;
+            _scrollOverlay.Visible = false;
+            SetSourceTextSilently(string.Empty);
+            UpdateSourcePlaceholder();
+            UpdateActionButtons();
+            PrepareLayoutForState();
+            ShowPrepared(activate);
+            _pinned = true;
+            UpdatePinUi();
+            if (_sourceBox != null && _sourceBox.CanFocus)
+            {
+                _sourceBox.Focus();
+                _sourceBox.Select(0, 0);
+            }
+            Diag.Info("Manual input opened");
+        }
+
         public void PresentError(string message, AppSettings settings, bool activate)
         {
             if (IsDisposed) return;
@@ -309,12 +409,22 @@ namespace Zhongyi
             StopTransientTimers();
             ResetCopyButtons();
             BeginPresent(settings, activate);
+            ReleaseSourceFocus();
             _sourceText = string.Empty;
             _sourceCopyText = string.Empty;
-            _sourcePreview = string.Empty;
+            _baseInput = string.Empty;
+            _contextInput = null;
             _inputTruncated = false;
-            _sourceLines = 1;
-            ShowPreparedError(message, false);
+            ShowPreparedError(message);
+        }
+
+        private void ReleaseSourceFocus()
+        {
+            if (_sourceBox == null) return;
+            if (ReferenceEquals(ActiveControl, _sourceBox) || _sourceBox.Focused)
+            {
+                ActiveControl = null;
+            }
         }
 
         private void BeginPresent(AppSettings settings, bool activate)
@@ -323,13 +433,14 @@ namespace Zhongyi
             _activateOnShow = activate;
             _anchorCursor = Cursor.Position;
             _presenting = true;
+            _manualMode = false;
             _sourceText = string.Empty;
             _sourceCopyText = string.Empty;
-            _sourcePreview = string.Empty;
+            _baseInput = string.Empty;
+            _contextInput = null;
             _inputTruncated = false;
             _context = null;
             _contextUsed = false;
-            _sourceLines = 1;
             _outputTruncated = false;
             _totalTokens = 0;
             _modelUsed = string.Empty;
@@ -341,14 +452,14 @@ namespace Zhongyi
             _errorMessage = string.Empty;
             _statusText = string.Empty;
             _statusColor = Palette.TextMuted;
-            _retryAllowed = false;
+            if (_sourceBox != null) _sourceBox.TabStop = false;
+            SetSourceTextSilently(string.Empty);
         }
 
-        private void ShowPreparedError(string message, bool retryAllowed)
+        private void ShowPreparedError(string message)
         {
             _state = PopupState.Error;
             _errorMessage = message ?? "翻译失败。";
-            _retryAllowed = retryAllowed;
             _translation = string.Empty;
             _resultBox.Visible = false;
             _statusText = "请求失败";
@@ -406,6 +517,14 @@ namespace Zhongyi
 
             _shownAt = DateTime.UtcNow;
             _presenting = false;
+            if (!_manualMode && !_activateOnShow)
+            {
+                ReleaseSourceFocus();
+            }
+            if (_sourceBox != null) _sourceBox.TabStop = true;
+            UpdateSourcePlaceholder();
+            UpdateSourceScrollOverlay();
+            UpdateScrollOverlay();
         }
 
         private void StartRequest()
@@ -413,7 +532,7 @@ namespace Zhongyi
             if (string.IsNullOrEmpty(_settings.ApiKey))
             {
                 Diag.Warn("Translation skipped: API key is not configured");
-                ShowPreparedError("尚未配置 DeepSeek API Key。\n点击右上角的设置按钮，填入 API Key 后即可开始翻译。", false);
+                ShowPreparedError("尚未配置 DeepSeek API Key。\n点击右上角的设置按钮，填入 API Key 后即可开始翻译。");
                 return;
             }
             if (_cts != null)
@@ -428,7 +547,6 @@ namespace Zhongyi
             _explanation = string.Empty;
             _explanationHeaderAppended = false;
             _errorMessage = string.Empty;
-            _retryAllowed = true;
             _totalTokens = 0;
             _outputTruncated = false;
             _statusText = "正在连接…";
@@ -562,7 +680,7 @@ namespace Zhongyi
                     _cts = null;
                     _dotsTimer.Stop();
                     Diag.Info("Translation canceled");
-                    ShowPreparedError("翻译已取消。", true);
+                    ShowPreparedError("翻译已取消。");
                 }
             }
             catch (TranslationException ex)
@@ -573,7 +691,6 @@ namespace Zhongyi
                 Diag.Warn("Translation error shown: " + ex.Message);
                 _state = PopupState.Error;
                 _errorMessage = ex.Message;
-                _retryAllowed = true;
                 _resultBox.Visible = false;
                 _statusText = "请求失败";
                 _statusColor = Palette.Danger;
@@ -590,7 +707,6 @@ namespace Zhongyi
                 Diag.Exception("Unexpected popup error", ex);
                 _state = PopupState.Error;
                 _errorMessage = "翻译失败：" + ex.Message;
-                _retryAllowed = true;
                 _resultBox.Visible = false;
                 _statusText = "请求失败";
                 _statusColor = Palette.Danger;
@@ -619,6 +735,7 @@ namespace Zhongyi
         private void HidePopup()
         {
             if (IsDisposed) return;
+            if (ReferenceEquals(ActiveControl, _sourceBox)) ActiveControl = null;
             CancelCurrentRequest();
             StopTransientTimers();
             ResetCopyButtons();
@@ -676,24 +793,151 @@ namespace Zhongyi
             HidePopup();
         }
 
-        private void RetryClicked(object sender, EventArgs e)
+        private void TranslateClicked(object sender, EventArgs e)
         {
-            if (string.IsNullOrEmpty(_sourceText)) return;
+            TranslateFromInput();
+        }
+
+        private void ManualInputClicked(object sender, EventArgs e)
+        {
+            if (_openManualInput != null)
+            {
+                _openManualInput();
+                return;
+            }
+            PresentManual(_settings, true);
+        }
+
+        private void TranslateFromInput()
+        {
             if (_state == PopupState.Loading || _state == PopupState.Streaming) return;
+            string full = CurrentInputText();
+            if (full.Length == 0) return;
+
+            bool unchanged = string.Equals(full, _baseInput, StringComparison.Ordinal);
+            if (unchanged)
+            {
+                if (_context != null && !string.Equals(full, _contextInput, StringComparison.Ordinal))
+                {
+                    _context = null;
+                }
+            }
+            else
+            {
+                _baseInput = full;
+                _sourceCopyText = full;
+                _inputTruncated = full.Length > DeepSeekClient.MaxInputChars;
+                if (_context != null && !string.Equals(full, _contextInput, StringComparison.Ordinal))
+                {
+                    _context = null;
+                }
+            }
+            _contextUsed = _context != null && _context.HasAny;
+
+            string accepted = full;
+            if (accepted.Length > DeepSeekClient.MaxInputChars)
+            {
+                int cut = DeepSeekClient.MaxInputChars;
+                if (char.IsHighSurrogate(accepted[cut - 1])) cut--;
+                accepted = accepted.Substring(0, cut);
+                _inputTruncated = true;
+            }
+            _sourceText = accepted;
+
             StopTransientTimers();
             ResetCopyButtons();
             _outputTruncated = false;
             _totalTokens = 0;
             _errorMessage = string.Empty;
             _translation = string.Empty;
+            _explanation = string.Empty;
             _resultBox.Text = string.Empty;
             _resultBox.Visible = false;
+            _scrollOverlay.Visible = false;
             _state = PopupState.Loading;
-            _resultBox.Visible = false;
             UpdateActionButtons();
             StartRequest();
             PrepareLayoutForState();
             ClampToScreen();
+        }
+
+        private string CurrentInputText()
+        {
+            if (_sourceBox == null) return string.Empty;
+            return (_sourceBox.Text ?? string.Empty).Trim();
+        }
+
+        private bool SourceEdited()
+        {
+            return !string.Equals(CurrentInputText(), _baseInput, StringComparison.Ordinal);
+        }
+
+        private void SetSourceTextSilently(string text)
+        {
+            if (_sourceBox == null) return;
+            _suppressSourceEvents = true;
+            try
+            {
+                _sourceBox.Text = text ?? string.Empty;
+                _sourceBox.Select(0, 0);
+            }
+            finally
+            {
+                _suppressSourceEvents = false;
+            }
+            UpdateSourcePlaceholder();
+            UpdateSourceScrollOverlay();
+        }
+
+        private void SourceBoxTextChanged(object sender, EventArgs e)
+        {
+            if (_suppressSourceEvents) return;
+            string current = CurrentInputText();
+            if (!string.Equals(current, _baseInput, StringComparison.Ordinal))
+            {
+                _sourceCopyText = current;
+            }
+            else if (_baseInput.Length == 0)
+            {
+                _sourceCopyText = string.Empty;
+            }
+            UpdateSourcePlaceholder();
+            UpdateActionButtons();
+            UpdateSourceScrollOverlay();
+            Invalidate();
+        }
+
+        private void SourceBoxFocusChanged(object sender, EventArgs e)
+        {
+            UpdateSourcePlaceholder();
+            Invalidate();
+        }
+
+        private void SourceBoxScrolled(object sender, EventArgs e)
+        {
+            UpdateSourceScrollOverlay();
+        }
+
+        private void SourcePlaceholderClicked(object sender, EventArgs e)
+        {
+            if (_sourceBox == null) return;
+            _sourceBox.Focus();
+            _sourceBox.Select(0, 0);
+        }
+
+        private void UpdateSourcePlaceholder()
+        {
+            if (_sourcePlaceholder == null || _sourceBox == null) return;
+            bool show = ShowSourceInput() && _sourceBox.TextLength == 0 && !_sourceBox.Focused;
+            if (_sourcePlaceholder.Visible != show) _sourcePlaceholder.Visible = show;
+            if (!show) return;
+            Rectangle bounds = new Rectangle(
+                _sourceBox.Left + Dpi.S(2),
+                _sourceBox.Top + Dpi.S(1),
+                Math.Max(1, _sourceBox.Width - Dpi.S(20)),
+                Math.Max(1, _sourceBox.Height - Dpi.S(2)));
+            if (_sourcePlaceholder.Bounds != bounds) _sourcePlaceholder.Bounds = bounds;
+            _sourcePlaceholder.BringToFront();
         }
 
         private void CopyClicked(object sender, EventArgs e)
@@ -778,6 +1022,7 @@ namespace Zhongyi
 
         private void UpdateActionButtons()
         {
+            bool busy = _state == PopupState.Loading || _state == PopupState.Streaming;
             if (_copyButton != null)
             {
                 _copyButton.Enabled = _state == PopupState.Done && !string.IsNullOrEmpty(_translation);
@@ -786,9 +1031,9 @@ namespace Zhongyi
             {
                 _copySourceButton.Enabled = !string.IsNullOrEmpty(_sourceCopyText);
             }
-            if (_retryButton != null)
+            if (_translateButton != null)
             {
-                _retryButton.Enabled = _state == PopupState.Done || (_state == PopupState.Error && _retryAllowed);
+                _translateButton.Enabled = !busy && !string.IsNullOrEmpty(CurrentInputText());
             }
         }
 
@@ -815,19 +1060,47 @@ namespace Zhongyi
             ApplyLayout(desired);
         }
 
-        private int MeasureSourceHeight(int cardWidth)
+        private bool ShowSourceInput()
         {
-            if (string.IsNullOrEmpty(_sourceText)) return 0;
-            int innerWidth = Math.Max(1, cardWidth - Dpi.S(24));
-            using (Graphics g = CreateGraphics())
+            return _manualMode || !string.IsNullOrEmpty(_sourceText);
+        }
+
+        private int SourceLineHeight()
+        {
+            if (_sourceLineHeight > 0) return _sourceLineHeight;
+            try
             {
-                Size size = TextRenderer.MeasureText(g, _sourcePreview, _sourceFont, new Size(innerWidth, int.MaxValue), Drawing.Wrapped);
-                int lines = (int)Math.Ceiling(size.Height / (double)Math.Max(1, _sourceFont.Height));
-                if (lines < 1) lines = 1;
-                if (lines > 2) lines = 2;
-                _sourceLines = lines;
+                using (RichTextBox probe = new RichTextBox())
+                {
+                    probe.BorderStyle = BorderStyle.None;
+                    probe.Font = _sourceFont;
+                    probe.WordWrap = false;
+                    probe.Text = "A\nA\nA";
+                    IntPtr handle = probe.Handle;
+                    int secondLine = probe.Text.IndexOf('\n') + 1;
+                    int y0 = probe.GetPositionFromCharIndex(0).Y;
+                    int y1 = probe.GetPositionFromCharIndex(secondLine).Y;
+                    _sourceLineHeight = Math.Max(1, y1 - y0);
+                }
             }
-            return Dpi.S(9) + _captionFont.Height + Dpi.S(4) + _sourceLines * _sourceFont.Height + Dpi.S(10);
+            catch
+            {
+                _sourceLineHeight = Math.Max(_sourceFont.Height, (int)Math.Ceiling(_sourceFont.GetHeight() * 1.5f));
+            }
+            return _sourceLineHeight;
+        }
+
+        private int SourceBoxHeight()
+        {
+            int lines = _manualMode ? ManualSourceLinesLogical : AutoSourceLinesLogical;
+            return lines * SourceLineHeight() + Dpi.S(6);
+        }
+
+        private int MeasureSourceHeight()
+        {
+            if (!ShowSourceInput()) return 0;
+            return Dpi.S(SourceTopPadLogical) + _captionFont.Height + Dpi.S(SourceCaptionGapLogical) +
+                   SourceBoxHeight() + Dpi.S(SourceBottomPadLogical);
         }
 
         private int MeasureErrorHeight(int width, string message)
@@ -874,7 +1147,7 @@ namespace Zhongyi
 
             int sourceTop = Dpi.S(SourceTopLogical);
             int cardWidth = _width - padX * 2;
-            int sourceHeight = MeasureSourceHeight(cardWidth);
+            int sourceHeight = MeasureSourceHeight();
             if (sourceHeight > 0)
             {
                 _sourceCardRect = new Rectangle(padX, sourceTop, cardWidth, sourceHeight);
@@ -917,19 +1190,38 @@ namespace Zhongyi
             int gap = Dpi.S(4);
             _closeButton.SetBounds(_width - padX - headerButton, headerButtonY, headerButton, headerButton);
             _settingsButton.SetBounds(_closeButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
-            _pinButton.SetBounds(_settingsButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
+            _manualButton.SetBounds(_settingsButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
+            _pinButton.SetBounds(_manualButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
 
             int copyWidth = Dpi.S(106);
-            int retryWidth = Dpi.S(34);
+            int translateWidth = Dpi.S(72);
             int copySourceWidth = Dpi.S(104);
             int footerButtonH = Dpi.S(FooterHLogical);
             _copyButton.SetBounds(_width - padX - copyWidth, footerTop, copyWidth, footerButtonH);
-            _retryButton.SetBounds(_copyButton.Left - Dpi.S(6) - retryWidth, footerTop, retryWidth, footerButtonH);
-            _copySourceButton.SetBounds(_retryButton.Left - Dpi.S(6) - copySourceWidth, footerTop, copySourceWidth, footerButtonH);
+            _translateButton.SetBounds(_copyButton.Left - Dpi.S(6) - translateWidth, footerTop, translateWidth, footerButtonH);
+            _copySourceButton.SetBounds(_translateButton.Left - Dpi.S(6) - copySourceWidth, footerTop, copySourceWidth, footerButtonH);
+
+            if (ShowSourceInput())
+            {
+                int sourceBoxTop = _sourceCardRect.Y + Dpi.S(SourceTopPadLogical) + _captionFont.Height + Dpi.S(SourceCaptionGapLogical);
+                Rectangle sourceBounds = new Rectangle(
+                    _sourceCardRect.X + Dpi.S(SourceSidePadLogical),
+                    sourceBoxTop,
+                    Math.Max(1, _sourceCardRect.Width - Dpi.S(SourceSidePadLogical * 2)),
+                    SourceBoxHeight());
+                if (_sourceBox.Bounds != sourceBounds) _sourceBox.Bounds = sourceBounds;
+                _sourceBox.Visible = true;
+            }
+            else
+            {
+                _sourceBox.Visible = false;
+            }
+            UpdateSourcePlaceholder();
 
             _resultBox.Bounds = _resultRect;
             _resultBox.Visible = _state == PopupState.Done || _state == PopupState.Streaming;
             UpdateScrollOverlay();
+            UpdateSourceScrollOverlay();
             Invalidate();
         }
 
@@ -940,34 +1232,45 @@ namespace Zhongyi
 
         private void UpdateScrollOverlay()
         {
-            if (_scrollOverlay == null || _resultBox == null) return;
-            if (!_resultBox.Visible || _resultRect.Width <= 0 || !_resultBox.IsHandleCreated)
+            UpdateOverlayScroll(_scrollOverlay, _resultBox, _resultRect);
+        }
+
+        private void UpdateSourceScrollOverlay()
+        {
+            if (_sourceBox == null) return;
+            UpdateOverlayScroll(_sourceScrollOverlay, _sourceBox, _sourceBox.Bounds);
+        }
+
+        private void UpdateOverlayScroll(ScrollOverlay overlay, RichTextBox target, Rectangle rect)
+        {
+            if (overlay == null || target == null) return;
+            if (!target.Visible || rect.Width <= 0 || rect.Height <= 0 || !target.IsHandleCreated)
             {
-                if (_scrollOverlay.Visible) _scrollOverlay.Visible = false;
+                if (overlay.Visible) overlay.Visible = false;
                 return;
             }
             Native.SCROLLINFO info = new Native.SCROLLINFO();
             info.cbSize = (uint)Marshal.SizeOf(typeof(Native.SCROLLINFO));
             info.fMask = (uint)Native.SIF_ALL;
             bool overflow = false;
-            if (Native.GetScrollInfo(_resultBox.Handle, Native.SB_VERT, ref info))
+            if (Native.GetScrollInfo(target.Handle, Native.SB_VERT, ref info))
             {
                 long total = (long)info.nMax - info.nMin + 1;
                 overflow = info.nPage > 0 && total > info.nPage;
             }
             if (!overflow)
             {
-                if (_scrollOverlay.Visible) _scrollOverlay.Visible = false;
+                if (overlay.Visible) overlay.Visible = false;
                 return;
             }
             int scrollbarWidth = Native.GetSystemMetrics(Native.SM_CXVSCROLL);
             if (scrollbarWidth <= 0) scrollbarWidth = Dpi.S(17);
-            bool wasVisible = _scrollOverlay.Visible;
-            Rectangle bounds = new Rectangle(_resultRect.Right - scrollbarWidth, _resultRect.Top, scrollbarWidth, _resultRect.Height);
-            if (_scrollOverlay.Bounds != bounds) _scrollOverlay.Bounds = bounds;
-            _scrollOverlay.Visible = true;
-            if (!wasVisible) _scrollOverlay.BringToFront();
-            _scrollOverlay.Invalidate();
+            bool wasVisible = overlay.Visible;
+            Rectangle bounds = new Rectangle(rect.Right - scrollbarWidth, rect.Top, scrollbarWidth, rect.Height);
+            if (overlay.Bounds != bounds) overlay.Bounds = bounds;
+            overlay.Visible = true;
+            if (!wasVisible) overlay.BringToFront();
+            overlay.Invalidate();
         }
 
         private Rectangle GetLayoutWorkingArea()
@@ -1039,30 +1342,6 @@ namespace Zhongyi
             return value;
         }
 
-        private static string FlattenPreview(string text)
-        {
-            StringBuilder sb = new StringBuilder();
-            bool pendingSpace = false;
-            for (int i = 0; i < text.Length; i++)
-            {
-                char c = text[i];
-                if (char.IsWhiteSpace(c))
-                {
-                    pendingSpace = sb.Length > 0;
-                }
-                else
-                {
-                    if (pendingSpace)
-                    {
-                        sb.Append(' ');
-                        pendingSpace = false;
-                    }
-                    sb.Append(c);
-                }
-            }
-            return sb.ToString();
-        }
-
         protected override bool ShowWithoutActivation
         {
             get { return !_activateOnShow; }
@@ -1110,10 +1389,17 @@ namespace Zhongyi
                 HidePopup();
                 return true;
             }
+            if (keyData == (Keys.Control | Keys.Enter))
+            {
+                TranslateFromInput();
+                return true;
+            }
             if (keyData == (Keys.Control | Keys.C))
             {
-                bool hasSelection = _resultBox.Focused && _resultBox.SelectionLength > 0;
-                if (_state == PopupState.Done && !hasSelection)
+                bool sourceFocused = _sourceBox != null && _sourceBox.Focused;
+                bool sourceSelection = sourceFocused && _sourceBox.SelectionLength > 0;
+                bool resultSelection = _resultBox.Focused && _resultBox.SelectionLength > 0;
+                if (_state == PopupState.Done && !sourceFocused && !sourceSelection && !resultSelection)
                 {
                     CopyTranslation();
                     return true;
@@ -1162,6 +1448,10 @@ namespace Zhongyi
             {
                 DrawError(g);
             }
+            else if (_state == PopupState.Idle && _manualMode)
+            {
+                DrawIdleHint(g);
+            }
 
             DrawFooter(g);
         }
@@ -1195,20 +1485,22 @@ namespace Zhongyi
 
         private void DrawSourceCard(Graphics g)
         {
-            if (_sourceCardRect.Width <= 0 || _sourceText.Length == 0) return;
+            if (_sourceCardRect.Width <= 0 || !ShowSourceInput()) return;
             float radius = Dpi.SF(12f);
             Drawing.FillRound(g, Palette.SurfaceAlt, _sourceCardRect, radius);
-            Drawing.DrawRound(g, Palette.Border, new RectangleF(_sourceCardRect.X + 0.5f, _sourceCardRect.Y + 0.5f, _sourceCardRect.Width - 1f, _sourceCardRect.Height - 1f), radius, Dpi.SF(1f));
+            Color borderColor = _sourceBox != null && _sourceBox.Focused ? Palette.AccentBorder : Palette.Border;
+            Drawing.DrawRound(g, borderColor, new RectangleF(_sourceCardRect.X + 0.5f, _sourceCardRect.Y + 0.5f, _sourceCardRect.Width - 1f, _sourceCardRect.Height - 1f), radius, Dpi.SF(1f));
 
-            int left = _sourceCardRect.X + Dpi.S(12);
-            int top = _sourceCardRect.Y + Dpi.S(9);
-            int right = _sourceCardRect.Right - Dpi.S(12);
+            int left = _sourceCardRect.X + Dpi.S(SourceSidePadLogical);
+            int top = _sourceCardRect.Y + Dpi.S(SourceTopPadLogical);
+            int right = _sourceCardRect.Right - Dpi.S(SourceSidePadLogical);
             Rectangle captionRect = new Rectangle(left, top, right - left, _captionFont.Height);
             TextRenderer.DrawText(g, "原文", _captionFont, captionRect, Palette.TextMuted,
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
 
             string note = string.Empty;
-            if (_contextUsed && _inputTruncated) note = "已参考上下文 · 已截取前 4,000 字";
+            if (SourceEdited()) note = "原文已修改";
+            else if (_contextUsed && _inputTruncated) note = "已参考上下文 · 已截取前 4,000 字";
             else if (_contextUsed) note = "已参考上下文";
             else if (_inputTruncated) note = "已截取前 4,000 字";
             if (note.Length > 0)
@@ -1218,16 +1510,12 @@ namespace Zhongyi
                 TextRenderer.DrawText(g, note, _statusFont, noteRect, Palette.TextMuted,
                     Drawing.SingleLine | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
             }
-
-            int textTop = top + _captionFont.Height + Dpi.S(4);
-            int textHeight = _sourceLines * _sourceFont.Height + Dpi.S(1);
-            Rectangle textRect = new Rectangle(left, textTop, Math.Max(1, right - left), Math.Max(1, textHeight));
-            TextRenderer.DrawText(g, _sourcePreview, _sourceFont, textRect, Palette.TextSecondary,
-                Drawing.Wrapped | TextFormatFlags.EndEllipsis);
         }
 
         private string ResultCaption()
         {
+            if (_state == PopupState.Error && _sourceText.Length == 0 && !_manualMode) return "提示";
+            if (_manualMode && _state == PopupState.Idle) return "译文";
             if (_sourceText.Length == 0) return "提示";
             if (_state == PopupState.Error) return "译文";
             if (_explainRequested && (_explanation.Length > 0 || _state == PopupState.Loading || _state == PopupState.Streaming))
@@ -1277,6 +1565,24 @@ namespace Zhongyi
                 int barWidth = (int)(_resultRect.Width * portions[i]);
                 Drawing.FillRound(g, Palette.SurfaceAlt, new RectangleF(barX, y, Math.Max(1, barWidth), barHeight), Dpi.SF(4f));
             }
+        }
+
+        private void DrawIdleHint(Graphics g)
+        {
+            if (_resultRect.Width <= 0) return;
+            float radius = Dpi.SF(12f);
+            Drawing.FillRound(g, Palette.SurfaceAlt, _resultRect, radius);
+            int inset = Dpi.S(14);
+            Rectangle textRect = new Rectangle(
+                _resultRect.X + inset,
+                _resultRect.Y + Dpi.S(10),
+                Math.Max(1, _resultRect.Width - inset * 2),
+                Math.Max(1, _resultRect.Height - Dpi.S(20)));
+            string hint = string.IsNullOrEmpty(CurrentInputText())
+                ? "在上方输入或粘贴要翻译的文字，然后点击“翻译”或按 Ctrl+Enter。"
+                : "原文已就绪，点击“翻译”或按 Ctrl+Enter 开始翻译。";
+            TextRenderer.DrawText(g, hint, _loadingFont, textRect, Palette.TextMuted,
+                Drawing.Wrapped | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
         }
 
         private void DrawError(Graphics g)

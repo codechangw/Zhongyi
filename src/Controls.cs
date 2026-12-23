@@ -18,6 +18,8 @@ namespace Zhongyi
         public const string Error = "\uE783";
         public const string Info = "\uE946";
         public const string Globe = "\uE774";
+        public const string Add = "\uE710";
+        public const string Edit = "\uE70F";
     }
 
     internal enum ButtonKind
@@ -863,12 +865,21 @@ namespace Zhongyi
     {
         private readonly RichTextBox _target;
         private readonly Palette _palette;
+        private readonly Color _background;
+        private readonly Color _trackColor;
 
         public ScrollOverlay(RichTextBox target, Palette palette)
+            : this(target, palette, palette.Surface, palette.SurfaceAlt)
+        {
+        }
+
+        public ScrollOverlay(RichTextBox target, Palette palette, Color background, Color trackColor)
         {
             _target = target;
             _palette = palette;
-            BackColor = palette.Surface;
+            _background = background;
+            _trackColor = trackColor;
+            BackColor = background;
             TabStop = false;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
@@ -901,7 +912,7 @@ namespace Zhongyi
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(_palette.Surface);
+            g.Clear(_background);
             if (_target == null || !_target.IsHandleCreated) return;
 
             Native.SCROLLINFO info = new Native.SCROLLINFO();
@@ -921,7 +932,7 @@ namespace Zhongyi
             int barWidth = Dpi.S(5);
             int barX = (Width - barWidth) / 2;
             if (barX < 0) barX = 0;
-            Drawing.FillRound(g, _palette.SurfaceAlt, new RectangleF(barX, trackTop, barWidth, trackHeight), Dpi.SF(2.5f));
+            Drawing.FillRound(g, _trackColor, new RectangleF(barX, trackTop, barWidth, trackHeight), Dpi.SF(2.5f));
 
             int thumbHeight = (int)Math.Round(trackHeight * (double)info.nPage / total);
             int minThumb = Dpi.S(24);

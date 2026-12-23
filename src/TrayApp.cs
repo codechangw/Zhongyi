@@ -341,6 +341,9 @@ namespace Zhongyi
             ToolStripMenuItem translate = MenuItem("翻译剪贴板");
             translate.Click += delegate { TranslateClipboardClicked(); };
 
+            ToolStripMenuItem manual = MenuItem("手动输入翻译…");
+            manual.Click += delegate { OpenManualInput(); };
+
             _doubleCopyItem = MenuItem("连按两次 " + TriggerName + " 触发翻译");
             _doubleCopyItem.Click += ToggleDoubleCopyClicked;
 
@@ -357,6 +360,7 @@ namespace Zhongyi
             exit.Click += delegate { BeginExit(); };
 
             menu.Items.Add(translate);
+            menu.Items.Add(manual);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_doubleCopyItem);
             menu.Items.Add(_autoStartItem);
@@ -804,9 +808,18 @@ namespace Zhongyi
         {
             if (_popup == null || _popup.IsDisposed)
             {
-                _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten);
+                _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten, OpenManualInput);
             }
             return _popup;
+        }
+
+        private void OpenManualInput()
+        {
+            if (_exiting) return;
+            if (_settingsForm != null && _settingsForm.Visible) return;
+            _selectionRequestId++;
+            Diag.Info("Manual input requested");
+            GetPopup().PresentManual(_settings, true);
         }
 
         private void DisposePopup()
