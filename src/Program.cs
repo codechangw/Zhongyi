@@ -15,6 +15,11 @@ namespace Zhongyi
         [STAThread]
         private static int Main(string[] args)
         {
+            if (UiaWorkerProcess.IsWorkerInvocation(args))
+            {
+                return UiaWorkerProcess.RunWorker();
+            }
+
             bool openSettings = false;
             if (args != null)
             {
@@ -62,6 +67,7 @@ namespace Zhongyi
                 AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
             }
             Diagnostics.BeginSession();
+            UiaWorkerProcess.CleanupOrphanedArtifacts();
 
             TrayApp app = null;
             EventWaitHandle activation = null;
@@ -111,6 +117,7 @@ namespace Zhongyi
             }
             finally
             {
+                UiaWorkerProcess.KillAll();
                 if (activation != null)
                 {
                     try { activation.Dispose(); } catch { }

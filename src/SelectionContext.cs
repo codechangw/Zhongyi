@@ -86,7 +86,7 @@ namespace Zhongyi
         public const int MaxSelectionCharsForContext = 160;
         public const int MaxContextCharsPerSide = 240;
         public const int KeyboardWordSteps = 28;
-        public const int UiaTimeoutMs = 600;
+        public const int UiaTimeoutMs = 1500;
 
         public static bool IsShortSelection(string rawText)
         {
@@ -151,6 +151,8 @@ namespace Zhongyi
                                 try { after = ExtractAfter(matched, MaxContextCharsPerSide); } catch { }
                                 result.Context = SelectionContext.Create(before, after, MaxContextCharsPerSide);
                                 result.Completed = true;
+                                Diag.Info("UIA worker: completed with selection match, before=" + before.Length.ToString() +
+                                          ", after=" + after.Length.ToString());
                                 return result;
                             }
                         }
@@ -161,6 +163,7 @@ namespace Zhongyi
                     depth++;
                 }
                 result.Completed = true;
+                Diag.Info("UIA worker: completed without a selection match");
                 return result;
             }
             catch (Exception ex)

@@ -1100,26 +1100,49 @@ namespace Zhongyi
                 if (wantsContext)
                 {
                     Stopwatch uiaWatch = Stopwatch.StartNew();
-                    Diag.Info("UIA start: timeoutMs=" + SelectionContextProvider.UiaTimeoutMs.ToString());
-                    Task<UiaSelectionResult> uiaTask = StartUiaTask(safeText);
-                    Task completed = await Task.WhenAny(uiaTask, Task.Delay(SelectionContextProvider.UiaTimeoutMs));
-                    uiaWatch.Stop();
-                    if (_exiting || requestId != _selectionRequestId) return;
-
+                    UiaCaptureJob helperJob = null;
                     UiaSelectionResult uia = null;
-                    bool timedOut = !ReferenceEquals(completed, uiaTask);
-                    if (!timedOut)
+                    bool timedOut = false;
+                    try
                     {
+                        Diag.Info("UIA helper start requested: timeoutMs=" + SelectionContextProvider.UiaTimeoutMs.ToString() +
+                                  ", fg=" + ForegroundProcessLabel());
+                        helperJob = UiaCaptureJob.Start(safeText, foreground);
+                    }
+                    catch (Exception ex)
+                    {
+                        Diag.Exception("Unable to start UIA helper", ex);
+                    }
+
+                    if (helperJob != null)
+                    {
+                        Task<UiaSelectionResult> helperTask = helperJob.Completion;
                         try
                         {
-                            uia = await uiaTask;
+                            Task completed = await Task.WhenAny(helperTask, Task.Delay(SelectionContextProvider.UiaTimeoutMs));
+                            if (!ReferenceEquals(completed, helperTask))
+                            {
+                                timedOut = true;
+                                helperJob.Kill(true);
+                            }
+                            else
+                            {
+                                uia = await helperTask;
+                            }
                         }
                         catch (Exception ex)
                         {
-                            Diag.Exception("Awaiting UIA task failed", ex);
+                            Diag.Exception("Awaiting UIA helper failed", ex);
                             uia = null;
                         }
                     }
+                    uiaWatch.Stop();
+                    if (_exiting || requestId != _selectionRequestId)
+                    {
+                        if (helperJob != null) helperJob.Kill(false);
+                        return;
+                    }
+
                     bool uiaCompleted = uia != null && uia.Completed;
                     bool uiaTextControl = uia != null && uia.TextControlFocused;
                     bool uiaHasContext = uia != null && uia.Context != null && uia.Context.HasAny;
@@ -1208,29 +1231,6 @@ namespace Zhongyi
             }
         }
 
-        private Task<UiaSelectionResult> StartUiaTask(string text)
-        {
-            TaskCompletionSource<UiaSelectionResult> completion = new TaskCompletionSource<UiaSelectionResult>();
-            System.Threading.Thread thread = new System.Threading.Thread(delegate()
-            {
-                UiaSelectionResult result = null;
-                try
-                {
-                    result = SelectionContextProvider.TryUia(text);
-                }
-                catch (Exception ex)
-                {
-                    Diag.Exception("UIA worker error", ex);
-                }
-                completion.TrySetResult(result);
-            });
-            thread.IsBackground = true;
-            thread.Name = "Zhongyi.UiaContext";
-            try { thread.SetApartmentState(System.Threading.ApartmentState.STA); } catch { }
-            thread.Start();
-            return completion.Task;
-        }
-
         private bool CanUseKeyboardContext(IntPtr foreground, UiaSelectionResult uia)
         {
             if (foreground == IntPtr.Zero || Native.GetForegroundWindow() != foreground) return false;
@@ -1317,6 +1317,7 @@ namespace Zhongyi
             if (_exiting) return;
             _exiting = true;
             Diag.Info("Exit requested");
+            UiaWorkerProcess.KillAll();
             UnhookSystemEvents();
             try
             {

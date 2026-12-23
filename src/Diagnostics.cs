@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Security.Principal;
@@ -95,7 +98,7 @@ namespace Zhongyi
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("中译诊断日志 / Zhongyi diagnostics");
-            sb.AppendLine("说明: 本文件用于排查自动退出、快捷键取词和翻译显示问题；不会包含 API Key。");
+            sb.AppendLine("说明: 本文件用于排查自动退出、快捷键取词和翻译显示问题；包含环境、设置摘要、近期 Windows 崩溃事件与日志，不会包含 API Key。");
             sb.AppendLine("生成时间: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss zzz"));
             sb.AppendLine("程序版本: " + Ui.Version + " (assembly " + AssemblyVersion() + ")");
             sb.AppendLine("可执行文件: " + Safe(Application.ExecutablePath));
@@ -147,6 +150,7 @@ namespace Zhongyi
             }
             sb.AppendLine("当前会话标记: " + Safe(MarkerPath));
             sb.AppendLine();
+            AppendRecentCrashEvents(sb);
             sb.AppendLine("===== 设置摘要（不包含 API Key） =====");
             if (settings == null)
             {
@@ -169,6 +173,80 @@ namespace Zhongyi
             sb.AppendLine("===== 日志（最近 " + (Diag.MaxLogBytes / 1024L).ToString() + " KiB x 2，超出自动滚动） =====");
             sb.Append(Diag.ReadLogsForReport());
             return sb.ToString();
+        }
+
+        private static void AppendRecentCrashEvents(StringBuilder sb)
+        {
+            sb.AppendLine("===== 最近的 Windows 崩溃事件（Application 日志，最近 7 天） =====");
+            try
+            {
+                DateTime sinceUtc = DateTime.UtcNow.AddDays(-7);
+                string since = sinceUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+                string query = "*[System[(Provider[@Name='Application Error' or @Name='.NET Runtime' or " +
+                               "@Name='Windows Error Reporting' or @Name='Application Hang']) and " +
+                               "TimeCreated[@SystemTime >= '" + since + "']]]";
+                EventLogQuery eventQuery = new EventLogQuery("Application", PathType.LogName, query);
+                List<string> matches = new List<string>();
+                using (EventLogReader reader = new EventLogReader(eventQuery))
+                {
+                    while (true)
+                    {
+                        EventRecord record = reader.ReadEvent();
+                        if (record == null) break;
+                        try
+                        {
+                            string xml = null;
+                            try { xml = record.ToXml(); } catch { }
+                            bool mentionsApp = xml != null && xml.IndexOf("Zhongyi", StringComparison.OrdinalIgnoreCase) >= 0;
+                            string message = null;
+                            if (mentionsApp)
+                            {
+                                try { message = record.FormatDescription(); } catch { }
+                                if (string.IsNullOrEmpty(message))
+                                {
+                                    message = "(event message unavailable; raw event XML follows)\n" + xml;
+                                }
+                            }
+                            if (!string.IsNullOrEmpty(message))
+                            {
+                                DateTime? created = record.TimeCreated;
+                                StringBuilder entry = new StringBuilder();
+                                entry.Append(created.HasValue ? created.Value.ToString("yyyy-MM-dd HH:mm:ss") : "(no time)");
+                                entry.Append(" | ").Append(record.ProviderName ?? "?");
+                                entry.Append(" | ID ").Append(record.Id.ToString());
+                                entry.AppendLine();
+                                string clean = message.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+                                if (clean.Length > 2400) clean = clean.Substring(0, 2400) + "\n...(truncated)";
+                                entry.Append(clean);
+                                matches.Add(entry.ToString());
+                                if (matches.Count > 20) matches.RemoveAt(0);
+                            }
+                        }
+                        finally
+                        {
+                            record.Dispose();
+                        }
+                    }
+                }
+                if (matches.Count == 0)
+                {
+                    sb.AppendLine("未找到最近 7 天包含 Zhongyi 的 Application Error / .NET Runtime / Windows Error Reporting 事件。");
+                    sb.AppendLine("如果进程是被系统或安全软件直接终止，也可能不会留下 WER 事件。");
+                }
+                else
+                {
+                    for (int i = matches.Count - 1; i >= 0; i--)
+                    {
+                        sb.AppendLine("-----");
+                        sb.AppendLine(matches[i]);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("(无法读取 Application 事件日志: " + ex.GetType().Name + ": " + ex.Message + ")");
+            }
+            sb.AppendLine();
         }
 
         private static string AssemblyVersion()

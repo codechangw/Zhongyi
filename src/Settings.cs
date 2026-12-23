@@ -309,23 +309,40 @@ namespace Zhongyi
                 {
                     Directory.CreateDirectory(SettingsStore.DataDir);
                     string path = SettingsStore.LogPath;
-                    try
-                    {
-                        FileInfo info = new FileInfo(path);
-                        if (info.Exists && info.Length > MaxLogBytes)
-                        {
-                            string old = path + ".old";
-                            if (File.Exists(old)) File.Delete(old);
-                            File.Move(path, old);
-                        }
-                    }
-                    catch
-                    {
-                    }
                     string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") +
                                   " [" + level + "][T" + Thread.CurrentThread.ManagedThreadId.ToString() + "] " +
                                   (message ?? string.Empty) + Environment.NewLine;
-                    File.AppendAllText(path, line, LogEncoding);
+                    for (int attempt = 0; attempt < 4; attempt++)
+                    {
+                        try
+                        {
+                            try
+                            {
+                                FileInfo info = new FileInfo(path);
+                                if (info.Exists && info.Length > MaxLogBytes)
+                                {
+                                    string old = path + ".old";
+                                    if (File.Exists(old)) File.Delete(old);
+                                    File.Move(path, old);
+                                }
+                            }
+                            catch
+                            {
+                            }
+                            File.AppendAllText(path, line, LogEncoding);
+                            return;
+                        }
+                        catch (IOException)
+                        {
+                            if (attempt == 3) return;
+                            Thread.Sleep(15 * (attempt + 1));
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                            if (attempt == 3) return;
+                            Thread.Sleep(15 * (attempt + 1));
+                        }
+                    }
                 }
             }
             catch
