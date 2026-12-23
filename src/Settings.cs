@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace Zhongyi
@@ -229,9 +230,13 @@ namespace Zhongyi
 
     internal static class Diag
     {
+        public const long MaxLogBytes = 512 * 1024;
         private static readonly object LogLock = new object();
+        private static readonly Encoding LogEncoding = new UTF8Encoding(false);
         private static bool _debugChecked;
         private static bool _debug;
+        private static bool _traceChecked;
+        private static bool _trace;
 
         public static bool DebugEnabled
         {
@@ -239,24 +244,64 @@ namespace Zhongyi
             {
                 if (!_debugChecked)
                 {
-                    _debug = string.Equals(Environment.GetEnvironmentVariable("ZHONGYI_DEBUG"), "1", StringComparison.Ordinal);
+                    _debug = IsEnabled("ZHONGYI_DEBUG") || IsEnabled("ZHONGYI_TRACE");
                     _debugChecked = true;
                 }
                 return _debug;
             }
         }
 
+        public static bool TraceEnabled
+        {
+            get
+            {
+                if (!_traceChecked)
+                {
+                    _trace = IsEnabled("ZHONGYI_TRACE");
+                    _traceChecked = true;
+                }
+                return _trace;
+            }
+        }
+
+        private static bool IsEnabled(string name)
+        {
+            return string.Equals(Environment.GetEnvironmentVariable(name), "1", StringComparison.Ordinal);
+        }
+
+        public static void Info(string message)
+        {
+            Write("INFO", message);
+        }
+
+        public static void Warn(string message)
+        {
+            Write("WARN", message);
+        }
+
         public static void Debug(string message)
         {
-            if (DebugEnabled) Write("DEBUG " + message);
+            if (DebugEnabled) Write("DEBUG", message);
         }
 
         public static void Error(string message)
         {
-            Write("ERROR " + message);
+            Write("ERROR", message);
         }
 
-        private static void Write(string message)
+        public static void Exception(string context, Exception exception)
+        {
+            string detail = exception == null ? "(no exception object)" : exception.ToString();
+            Write("ERROR", (string.IsNullOrEmpty(context) ? "Exception" : context) + ": " + detail);
+        }
+
+        public static void WarnException(string context, Exception exception)
+        {
+            string detail = exception == null ? "(no exception object)" : exception.ToString();
+            Write("WARN", (string.IsNullOrEmpty(context) ? "Warning" : context) + ": " + detail);
+        }
+
+        private static void Write(string level, string message)
         {
             try
             {
@@ -267,7 +312,7 @@ namespace Zhongyi
                     try
                     {
                         FileInfo info = new FileInfo(path);
-                        if (info.Exists && info.Length > 512 * 1024)
+                        if (info.Exists && info.Length > MaxLogBytes)
                         {
                             string old = path + ".old";
                             if (File.Exists(old)) File.Delete(old);
@@ -277,12 +322,44 @@ namespace Zhongyi
                     catch
                     {
                     }
-                    File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + message + Environment.NewLine, Encoding.UTF8);
+                    string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") +
+                                  " [" + level + "][T" + Thread.CurrentThread.ManagedThreadId.ToString() + "] " +
+                                  (message ?? string.Empty) + Environment.NewLine;
+                    File.AppendAllText(path, line, LogEncoding);
                 }
             }
             catch
             {
                 // Diagnostics must never take the application down.
+            }
+        }
+
+        internal static string ReadLogsForReport()
+        {
+            lock (LogLock)
+            {
+                StringBuilder sb = new StringBuilder();
+                AppendLogSection(sb, SettingsStore.LogPath + ".old", "zhongyi.log.old");
+                AppendLogSection(sb, SettingsStore.LogPath, "zhongyi.log");
+                if (sb.Length == 0) sb.AppendLine("(no log entries)");
+                return sb.ToString();
+            }
+        }
+
+        private static void AppendLogSection(StringBuilder sb, string path, string label)
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                string text = File.ReadAllText(path, Encoding.UTF8);
+                if (text.Length == 0) return;
+                sb.AppendLine("----- " + label + " (" + text.Length.ToString() + " chars) -----");
+                sb.AppendLine(text.TrimEnd());
+                sb.AppendLine();
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("(unable to read " + label + ": " + ex.GetType().Name + ")");
             }
         }
     }

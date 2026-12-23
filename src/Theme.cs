@@ -177,7 +177,7 @@ namespace Zhongyi
         public static string SansFamily = "Segoe UI";
         public static string IconFamily = "Segoe MDL2 Assets";
         public static string MonoFamily = "Consolas";
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
 
         private static readonly Dictionary<string, Font> FontCache = new Dictionary<string, Font>();
         private static bool _initialized;

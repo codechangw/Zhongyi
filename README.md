@@ -2,7 +2,7 @@
 
 **选中文字，连按两次触发键（默认 Ctrl+C），AI 译文与解释就近弹出。**
 
-Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合前后文判断词义，并可按需附带中文解释，单文件约 190 KB。除系统自带的 .NET Framework 4.8 外没有第三方依赖；不需要浏览器扩展，也不需要安装 Electron / WebView2。
+Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合前后文判断词义，并可按需附带中文解释，单文件约 205 KB。除系统自带的 .NET Framework 4.8 外没有第三方依赖；不需要浏览器扩展，也不需要安装 Electron / WebView2。
 
 ![中译浮窗](docs/popup-dark.png)
 
@@ -25,9 +25,10 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
 - **剪贴板守护**：全局快捷键以及自定义连按两次触发会先克隆原剪贴板内容，完成取词后恢复。已实测文本与图片；HTML/RTF 等常用格式也走同一套克隆逻辑。
 - **轻量且无安装器**：C# + WinForms，单 exe 直接运行；不写系统目录，不需要管理员权限。
 - **安全的 Key 存储**：API Key 使用 Windows DPAPI（当前用户）加密后保存在 `%LOCALAPPDATA%\Zhongyi\settings.json`，配置文件里不会出现明文。
+- **诊断日志与一键导出**（v1.1.0 起）：程序始终保留最近约 1 MB 的滚动诊断日志，不记录选中文本、译文、上下文、解释正文或 API Key。异常退出后再次启动会提示；右键托盘图标 →“导出诊断日志…”即可生成一份包含环境、设置摘要和日志的文本报告，发给开发者即可排查。
 - **细节**
   - 深色 / 浅色 / 跟随系统主题。
-  - 系统托盘常驻，托盘菜单可翻译剪贴板、切换触发方式、开关开机启动、打开设置、退出。
+  - 系统托盘常驻，托盘菜单可翻译剪贴板、切换触发方式、开关开机启动、导出诊断日志、打开设置、退出。
   - 单实例：重复启动会唤起已有实例的设置窗口。
   - 设置页“测试连接”可验证 Key、地址和模型。
   - 超过 4,000 字的选中文本会截取前 4,000 字，并在原文卡片上明确提示。
@@ -94,6 +95,15 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
 - 全局快捷键、以及把连按两次改成非 `Ctrl+C` 组合键时，程序会临时发送一次 `Ctrl+C` 读取选中文本（会等待修饰键松开）。这在任何“选中即复制”的场景下都工作，但**不要在终端里没有选中文本时按全局快捷键或自定义连按两次组合键**，以免 `Ctrl+C` 被终端当成中断信号。默认 `Ctrl+C` 模式下，发送 `Ctrl+C` 的是您自己，程序只读取复制结果。
 - 选中文字必须能被应用复制到剪贴板；受保护 PDF、OCR 图片、部分自绘控件中的文字不属于此范围。
 
+### 日志与故障反馈
+
+- 程序会自动保留短时诊断日志：`%LOCALAPPDATA%\Zhongyi\zhongyi.log` 和 `zhongyi.log.old`，每份最多 512 KiB，超出后自动滚动（合计约 1 MB）。日志包含时间、版本、系统环境、前台进程名、选文字数、上下文长度、API 请求元数据及异常堆栈，**不包含选中文本、译文、上下文正文、解释正文或 API Key**。
+- 如果上次运行没有正常退出（如崩溃、被强制结束），再次启动时会记录并弹出托盘提示“上次运行未正常退出”。
+- **导出方法**：右键托盘图标 →“导出诊断日志…”，保存生成的 `Zhongyi-diagnostics-时间.txt` 文件。报告包含系统/版本/组件环境、设置摘要（API Key 只显示是否已配置）、上次会话状态和当前/上一份日志；把这个文件发给开发者即可。
+- 排查“选中后按快捷键自动退出”的推荐步骤：在出问题的电脑上换用本版本 → 复现一次 → 重新打开程序 → 导出诊断日志 → 把文件发回。升级前留下的旧 `zhongyi.log` 也会被包含或保留到滚动覆盖。
+- 如果程序完全无法启动，也可以直接发送 `%LOCALAPPDATA%\Zhongyi\zhongyi.log`。
+- 需要更深的排查信息时，可在启动前设置环境变量 `ZHONGYI_TRACE=1`（额外记录 first-chance 异常；日志仍受上述上限约束）。
+
 ## 界面预览
 
 | 深色设置 | 浅色设置 |
@@ -110,10 +120,11 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
 - **运行时**：.NET Framework 4.8（Windows 10 1903+ / Windows 11 自带，无需另外安装）。
 - **界面**：WinForms，所有者绘制按钮、输入框、复选框、浮窗卡片全部自绘；无第三方 UI 库。
 - **编译器**：直接使用 .NET Framework 自带的 `csc.exe`（C# 5 语法），**不需要 .NET SDK、Visual Studio 或 NuGet**。
-- **体积**：单文件约 190 KB；空闲时常驻私有内存约 26 MB、工作集约 35 MB（随系统和使用情况浮动；首次使用上下文读取时会加载系统自带的 UI Automation 组件）。
+- **体积**：单文件约 205 KB；空闲时常驻私有内存约 26 MB、工作集约 35 MB（随系统和使用情况浮动；首次使用上下文读取时会加载系统自带的 UI Automation 组件）。
 - **AI 接口**：DeepSeek 的 OpenAI 兼容 `POST /chat/completions`，SSE 流式解析；默认模型 `deepseek-flash`（DeepSeek-V4.1-Flash-1214），对支持思考开关的 V4 系列模型发送 `{"thinking":{"type":"disabled"}}`，避免翻译前生成思维链；每次请求包含 `stream_options.include_usage` 以显示 token 用量。
 - **附带解释**：开启后仍只发一次流式请求，要求模型按 `<translation>...</translation><explanation>...</explanation>` 两段输出；`StructuredResponse.cs` 在流式回调中把两段实时分开，解释固定为简体中文。关闭开关时使用原来的纯译文提示词和解析路径。
-- **安全**：API Key 通过 `ProtectedData.Protect`（DPAPI，CurrentUser）加密；程序不记录译文内容；只有设置 `ZHONGYI_DEBUG=1` 时才写入不含文本的元数据日志。
+- **安全**：API Key 通过 `ProtectedData.Protect`（DPAPI，CurrentUser）加密；诊断日志不记录选中文本、译文、上下文、解释正文或 API Key；默认只记录运行元数据和错误，设置 `ZHONGYI_DEBUG=1` / `ZHONGYI_TRACE=1` 时才会写入更详细的调试信息。
+- **诊断与崩溃定位**：`Diag` 按时间、级别、线程号写入滚动日志（512 KiB × 2）；`Diagnostics` 在启动时检查并写入 `session.lock` 以检测上次异常退出，退出时清理。注册 `Application.ThreadException`、`AppDomain.UnhandledException`、`TaskScheduler.UnobservedTaskException`，记录完整异常堆栈；`ZHONGYI_TRACE=1` 时额外记录 first-chance 异常。托盘菜单可导出环境摘要、设置摘要（无 API Key）与日志的报告。
 - **全局能力**：
   - 剪贴板更新监听：`AddClipboardFormatListener` + `WM_CLIPBOARDUPDATE`。当连按两次快捷键为默认 `Ctrl+C` 时，同一段文本在 80–800 ms 内被连续复制两次即触发翻译。
   - 全局快捷键：`RegisterHotKey` + `WM_HOTKEY`（带 `MOD_NOREPEAT`），可选，默认关闭。
@@ -122,7 +133,7 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
 - **剪贴板取词/还原**：`DataObject` 格式克隆；全局快捷键、自定义连按两次触发、上下文键盘回退都通过模拟 `Ctrl+C` 取词，读取后还原原剪贴板；已实测文本和图片。
 - **上下文读取**：短文本触发时优先在后台 STA 线程用 `UIAutomationClient` 的 `TextPattern` 读取选区和前后文（600 ms 超时）；如果应用没有 UIA 文本接口，则对 WPS / Word / 常见编辑器使用受控的键盘扩选回退（`Ctrl+Shift+Left/Right` 扩选、复制、恢复原选区）。上下文在客户端限制为前后各最多 240 字。
 - **单实例**：命名 `Mutex` + 命名事件；第二实例向第一实例发送激活信号，打开已有设置窗口。
-- **DPAPI 路径**：`%LOCALAPPDATA%\Zhongyi\settings.json`；日志同目录 `zhongyi.log`（正常使用不会生成）。
+- **DPAPI 路径**：`%LOCALAPPDATA%\Zhongyi\settings.json`；诊断日志同目录 `zhongyi.log` / `zhongyi.log.old`（自动滚动，约 1 MB 上限），诊断导出文件由用户选择保存位置。
 
 ### 模型选择
 
@@ -133,8 +144,9 @@ Windows 10/11 上的轻量 AI 桌面翻译工具：选中短文时自动结合�
 ```text
 Zhongyi/
 ├─ src/
-│  ├─ Program.cs             程序入口、单实例、异常处理
-│  ├─ TrayApp.cs             托盘、菜单、剪贴板监听、全局/连按两次快捷键、设置应用
+│  ├─ Program.cs             程序入口、单实例、异常处理与崩溃日志
+│  ├─ TrayApp.cs             托盘、菜单、剪贴板监听、快捷键、设置应用、诊断导出
+│  ├─ Diagnostics.cs         会话异常检测、环境摘要、诊断报告生成
 │  ├─ PopupForm.cs           翻译浮窗（译文/解释流式结果、错误、原文/译文复制、固定、滚动条覆盖层）
 │  ├─ SettingsForm.cs        设置窗口（API、目标语言、触发方式、附带解释、主题、开机启动）
 │  ├─ DeepSeekClient.cs      DeepSeek 流式/非流式请求、上下文与解释提示词、错误映射
@@ -172,7 +184,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 | --- | --- |
 | `ZHONGYI_DATA_DIR` | 覆盖设置与日志目录（便于隔离测试，不污染真实配置） |
 | `ZHONGYI_API_KEY` | 用环境变量提供 API Key（临时测试用；保存设置后仍会走加密存储） |
-| `ZHONGYI_DEBUG=1` | 在日志中记录请求目标语言、字符数、token 数等元数据，不记录原文与译文 |
+| `ZHONGYI_DEBUG=1` | 在常规日志之外额外记录调试元数据（请求目标语言、字符数、token 数等），不记录原文与译文 |
+| `ZHONGYI_TRACE=1` | 在 `ZHONGYI_DEBUG` 基础上额外记录 first-chance 异常，用于深入排查自动退出 |
 | 命令行 `--settings` | 启动时强制打开设置窗口 |
 
 ## 测试记录
@@ -184,6 +197,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - 附带解释：用真实 `deepseek-flash` 测试了河流/金融语境下的 `banks`、技术术语 `idempotent`、整句谚语，以及目标语言为 English 时的中文词“对齐”。译文与解释均正确分离（流式回调拼接结果与最终字段一致，约 0.7–1.1 秒，500–630 tokens）；解释使用简体中文并针对当前语境，例如 `idempotent` 被解释为“同一操作重复执行多次与执行一次效果相同，因此可以安全重试”。关闭解释时 `explanation` 为空，请求仍为原来的纯译文输出。
 - 流式分段解析器：单测覆盖标签被拆分到多个数据块、前导文本、大小写标签、缺少解释/缺少翻译标签、无标签回退、代码块内容、代码围栏响应等，全部通过。
 - 浮窗解释显示（程序内自动运行验证）：开启时 `PopupForm` 完成翻译后标题为“译文与解释”、结果区包含【解释】和完整解释、`_translation` 字段只含译文；关闭时标题为“译文”、无解释；两种状态均通过真实 API 验证。
+- 诊断日志与异常退出检测（v1.1.0）：在隔离数据目录中实际启动程序，确认版本/系统/CLR/数据目录/快捷键注册信息写入日志，并创建 `session.lock`；强制结束进程后再次启动，日志记录 `Previous session did not exit normally` 与 `previous-session=abnormal`；诊断报告测试确认包含版本、系统、`UI Automation: available`、设置摘要（API Key 只显示已配置）、当前与滚动旧日志，且不包含测试 API Key 或 URL 查询参数；512 KiB 滚动、会话标记清理和报告生成测试全部通过。
 - 上下文取词组件：UIA 诊断程序在 Edge 页面中读到了选中词及其前后文；WPS 文字中验证了键盘扩选取前后文、再恢复原选区的步骤。
 - 浏览器：Microsoft Edge 打开本地页面，选中全文并连按两次 `Ctrl+C`，浮窗正确显示中文译文。
 - WPS 文字：在 WPS Writer 中打开 `.docx`，`Ctrl+A` 选中全文后连按两次 `Ctrl+C`，成功弹出英文译文。
@@ -208,6 +222,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - 连按两次快捷键改成非 `Ctrl+C` 的组合键后，该组合键会被中译全局注册并占用，单次按下不会传给其他程序；它与全局快捷键不能相同。如果组合键已被其他程序占用，保存或启动时会提示注册失败。
 - 默认适配 DeepSeek 的 `deepseek-flash`（关闭思考模式）。如换成其他模型或 OpenAI 兼容网关，需要该网关支持 `stream_options.include_usage` 或自行调整，并注意服务端可能返回非标准流格式；`thinking` 开关只在模型名匹配 `deepseek-flash*` / `deepseek-v4*` 时发送。若手动选用会思考的模型，程序会忽略 `reasoning_content`，只显示最终译文。
 - 全局快捷键和自定义连按两次触发会向当前窗口发送一次 `Ctrl+C` 取词；在终端中请先选中文本。默认 `Ctrl+C` 模式不会额外发送按键。
+- 诊断日志只保留最近约 1 MB（两份 512 KiB 滚动），更早的记录会被覆盖；如果自动退出由原生代码崩溃、断电或安全软件强制终止造成，日志可能只有最后一条事件和下次启动的“上次未正常退出”标记，没有完整异常堆栈。
+- 导出的诊断报告包含本机路径、进程名、屏幕/系统等环境信息以及错误堆栈，分享前请自行确认。
 - 程序没有代码签名，直接本地使用不受影响；若通过网络分发后首次运行遇到 SmartScreen，请选择“仍要运行”。
 - 需要网络连接才能翻译；DeepSeek API 调用会产生相应费用。
 
@@ -218,6 +234,6 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - 只有触发翻译时，选中的文本才会发送到设置中配置的 API 地址。短文本（≤160 字）还会附带选区前后最多约 240 字的上下文。附带解释使用同一个 API 请求，不会额外发送文本。
 - 上下文只会从当前获得焦点的文本控件读取，最多读取前后约 240 字，不会主动扫描整篇文档；UIA 识别为密码控件的输入框不会读取上下文。
 - 对没有 UIA 文本接口的编辑器，会短暂模拟方向键扩选并复制邻近词来获取上下文，随后恢复原选区和剪贴板；不会修改文档内容。
-- 日志默认关闭；设置 `ZHONGYI_DEBUG=1` 时也只写入元数据，不写入原文或译文。
+- 程序始终写入短时本地诊断日志（约 1 MB 滚动）：包括版本、系统环境、前台进程名、选文字数/上下文长度、API 请求元数据和错误堆栈；不记录选中文本、译文、上下文正文、解释正文或 API Key。日志不会自动上传，只有你手动导出并发送时才会离开本机；设置 `ZHONGYI_DEBUG=1` 或 `ZHONGYI_TRACE=1` 时会额外记录调试元数据或 first-chance 异常。
 - 自定义连按两次组合键和全局快捷键通过 Windows `RegisterHotKey` 注册；程序不安装键盘钩子，也不监听普通按键。浮窗显示期间会安装低级鼠标钩子用于“点击窗外收起”，浮窗隐藏或程序退出时立即卸载。
 - “复制原文”和“复制译文”只写入 Windows 剪贴板，不会额外发送网络请求。

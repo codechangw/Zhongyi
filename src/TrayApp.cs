@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -36,34 +37,41 @@ namespace Zhongyi
 
             protected override void WndProc(ref Message m)
             {
-                if (m.Msg == Native.WM_CLIPBOARDUPDATE)
+                try
                 {
-                    _app.OnClipboardUpdate();
-                    return;
-                }
-                if (m.Msg == Native.WM_HOTKEY)
-                {
-                    int id = m.WParam.ToInt32();
-                    if (id == HotkeyId)
+                    if (m.Msg == Native.WM_CLIPBOARDUPDATE)
                     {
-                        _app.OnHotkey();
+                        _app.OnClipboardUpdate();
                         return;
                     }
-                    if (id == DoubleTriggerHotkeyId)
+                    if (m.Msg == Native.WM_HOTKEY)
                     {
-                        _app.OnDoubleTriggerHotkey();
+                        int id = m.WParam.ToInt32();
+                        if (id == HotkeyId)
+                        {
+                            _app.OnHotkey();
+                            return;
+                        }
+                        if (id == DoubleTriggerHotkeyId)
+                        {
+                            _app.OnDoubleTriggerHotkey();
+                            return;
+                        }
+                    }
+                    if (m.Msg == Native.WM_APP_ACTIVATE)
+                    {
+                        _app.OnExternalActivate();
+                        return;
+                    }
+                    if (m.Msg == Native.WM_APP_THEME_CHANGED)
+                    {
+                        _app.OnSystemThemeChanged();
                         return;
                     }
                 }
-                if (m.Msg == Native.WM_APP_ACTIVATE)
+                catch (Exception ex)
                 {
-                    _app.OnExternalActivate();
-                    return;
-                }
-                if (m.Msg == Native.WM_APP_THEME_CHANGED)
-                {
-                    _app.OnSystemThemeChanged();
-                    return;
+                    Diag.Exception("MessageWindow handler failed (msg=0x" + m.Msg.ToString("X") + ")", ex);
                 }
                 base.WndProc(ref m);
             }
@@ -168,6 +176,10 @@ namespace Zhongyi
             {
                 Diag.Error("AddClipboardFormatListener failed: " + Marshal.GetLastWin32Error().ToString());
             }
+            Diag.Info("TrayApp init: clipboardListener=" + clipboardOk.ToString() +
+                      ", doubleTriggerMode=" + (IsCustomTriggerEnabled(_settings) ? _settings.TriggerHotkey : (IsClipboardDoubleCopyEnabled(_settings) ? "clipboard:" + TriggerName : "off")) +
+                      ", globalHotkey=" + (string.IsNullOrEmpty(_settings.Hotkey) ? "(none)" : _settings.Hotkey) +
+                      ", explain=" + _settings.ExplainSelection.ToString());
 
             string startupHotkeyError = null;
             if (!string.IsNullOrEmpty(_settings.Hotkey))
@@ -178,6 +190,10 @@ namespace Zhongyi
                     startupHotkeyError = error;
                     Diag.Error("Unable to register hotkey at startup: " + error);
                 }
+                else
+                {
+                    Diag.Info("Global hotkey registered at startup: " + _registeredHotkey);
+                }
             }
             string startupTriggerError = null;
             if (IsCustomTriggerEnabled(_settings))
@@ -187,6 +203,10 @@ namespace Zhongyi
                 {
                     startupTriggerError = error;
                     Diag.Error("Unable to register double-trigger hotkey at startup: " + error);
+                }
+                else
+                {
+                    Diag.Info("Double-trigger hotkey registered at startup: " + _registeredTriggerHotkey);
                 }
             }
 
@@ -208,6 +228,10 @@ namespace Zhongyi
             if (startupTriggerError != null)
             {
                 Notify("连按两次快捷键未启用", startupTriggerError, ToolTipIcon.Warning);
+            }
+            if (Diagnostics.PreviousSessionAbnormal)
+            {
+                Notify("上次运行未正常退出", "如需排查自动退出，请右键托盘图标 →“导出诊断日志…”，把生成的文件发给开发者。", ToolTipIcon.Warning);
             }
         }
 
@@ -323,6 +347,9 @@ namespace Zhongyi
             _autoStartItem = MenuItem("开机自动启动");
             _autoStartItem.Click += ToggleAutoStartClicked;
 
+            ToolStripMenuItem exportLogs = MenuItem("导出诊断日志…");
+            exportLogs.Click += delegate { ExportDiagnosticsClicked(); };
+
             ToolStripMenuItem settings = MenuItem("设置…");
             settings.Click += delegate { OpenSettings(); };
 
@@ -334,6 +361,7 @@ namespace Zhongyi
             menu.Items.Add(_doubleCopyItem);
             menu.Items.Add(_autoStartItem);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(exportLogs);
             menu.Items.Add(settings);
             menu.Items.Add(exit);
 
@@ -374,11 +402,12 @@ namespace Zhongyi
             try
             {
                 SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
+                SystemEvents.SessionEnding += SystemSessionEnding;
                 _systemEventsHooked = true;
             }
             catch (Exception ex)
             {
-                Diag.Error("Unable to listen for system theme changes: " + ex.Message);
+                Diag.Exception("Unable to listen for system events", ex);
             }
         }
 
@@ -386,7 +415,14 @@ namespace Zhongyi
         {
             if (!_systemEventsHooked) return;
             try { SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged; } catch { }
+            try { SystemEvents.SessionEnding -= SystemSessionEnding; } catch { }
             _systemEventsHooked = false;
+        }
+
+        private void SystemSessionEnding(object sender, SessionEndingEventArgs e)
+        {
+            Diag.Info("Windows session ending: " + e.Reason.ToString());
+            Diagnostics.EndSession();
         }
 
         private void SystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -638,6 +674,16 @@ namespace Zhongyi
                 UpdateToggleLabels();
             }
             UpdateTrayText();
+            Diag.Info("Settings applied: model=" + _settings.Model +
+                      ", target=" + _settings.Target +
+                      ", explain=" + _settings.ExplainSelection.ToString() +
+                      ", doubleCopy=" + _settings.DoubleCopy.ToString() +
+                      ", trigger=" + _settings.TriggerHotkey +
+                      ", follow=" + _settings.FollowSelection.ToString() +
+                      ", hotkey=" + (string.IsNullOrEmpty(_settings.Hotkey) ? "(none)" : _settings.Hotkey) +
+                      ", autoStart=" + _settings.AutoStart.ToString() +
+                      ", theme=" + _settings.Theme +
+                      ", hasKey=" + (!string.IsNullOrEmpty(_settings.ApiKey)).ToString());
 
             if (string.IsNullOrEmpty(previous.ApiKey) && !string.IsNullOrEmpty(_settings.ApiKey))
             {
@@ -657,6 +703,10 @@ namespace Zhongyi
             {
                 if (_popup != null) _popup.Dismiss();
             }
+            else
+            {
+                Diag.Warn("Settings apply failed: " + error);
+            }
             return error;
         }
 
@@ -665,7 +715,11 @@ namespace Zhongyi
             AppSettings next = _settings.Clone();
             next.DoubleCopy = !next.DoubleCopy;
             string error = ApplySettings(next);
-            if (error != null) Notify("设置未保存", error, ToolTipIcon.Warning);
+            if (error != null)
+            {
+                Diag.Warn("Double-trigger toggle failed: " + error);
+                Notify("设置未保存", error, ToolTipIcon.Warning);
+            }
         }
 
         private void ToggleAutoStartClicked(object sender, EventArgs e)
@@ -673,12 +727,59 @@ namespace Zhongyi
             AppSettings next = _settings.Clone();
             next.AutoStart = !next.AutoStart;
             string error = ApplySettings(next);
-            if (error != null) Notify("设置未保存", error, ToolTipIcon.Warning);
+            if (error != null)
+            {
+                Diag.Warn("Auto-start toggle failed: " + error);
+                Notify("设置未保存", error, ToolTipIcon.Warning);
+            }
+        }
+
+        private void ExportDiagnosticsClicked()
+        {
+            try
+            {
+                Diag.Info("Diagnostics export requested");
+                string targetPath = null;
+                using (SaveFileDialog dialog = new SaveFileDialog())
+                {
+                    dialog.Title = "导出诊断日志";
+                    dialog.Filter = "文本文件 (*.txt)|*.txt";
+                    dialog.DefaultExt = "txt";
+                    dialog.AddExtension = true;
+                    dialog.OverwritePrompt = true;
+                    dialog.FileName = "Zhongyi-diagnostics-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt";
+                    string folder = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+                    {
+                        folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                    }
+                    if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder)) dialog.InitialDirectory = folder;
+                    if (dialog.ShowDialog() != DialogResult.OK) return;
+                    targetPath = dialog.FileName;
+                }
+                string report = Diagnostics.BuildReport(_settings);
+                File.WriteAllText(targetPath, report, new UTF8Encoding(false));
+                Diag.Info("Diagnostics exported: bytes=" + new FileInfo(targetPath).Length.ToString());
+                MessageBox.Show("诊断日志已保存：\n" + targetPath + "\n\n请把这个文件发给开发者。",
+                    "中译", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                Diag.Exception("Diagnostics export failed", ex);
+                try
+                {
+                    MessageBox.Show("导出诊断日志失败：\n" + ex.Message, "中译", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch
+                {
+                }
+            }
         }
 
         private void OpenSettings()
         {
             if (_exiting) return;
+            Diag.Info("Open settings requested");
             _selectionRequestId++;
             if (_popup != null) _popup.Dismiss();
             if (_settingsForm != null && !_settingsForm.IsDisposed)
@@ -736,44 +837,75 @@ namespace Zhongyi
             _lastClipAt = DateTime.MinValue;
         }
 
+        private static string ForegroundProcessLabel()
+        {
+            IntPtr foreground = Native.GetForegroundWindow();
+            if (foreground == IntPtr.Zero) return "none";
+            uint pid;
+            Native.GetWindowThreadProcessId(foreground, out pid);
+            if (pid == 0) return "pid=0";
+            try
+            {
+                using (Process process = Process.GetProcessById((int)pid))
+                {
+                    return (process.ProcessName ?? "?").ToLowerInvariant() + "(pid=" + pid.ToString() + ")";
+                }
+            }
+            catch
+            {
+                return "pid=" + pid.ToString();
+            }
+        }
+
         private void OnClipboardUpdate()
         {
-            if (_exiting) return;
-            if (DateTime.UtcNow < _ignoreClipboardUntil)
+            try
             {
-                _lastClipText = null;
-                _lastClipAt = DateTime.MinValue;
-                return;
-            }
-            if (!IsClipboardDoubleCopyEnabled(_settings))
-            {
-                _lastClipText = null;
-                return;
-            }
-            string text = ClipboardHelper.GetText();
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                _lastClipText = null;
-                return;
-            }
-            DateTime now = DateTime.UtcNow;
-            if (_lastClipText != null && string.Equals(_lastClipText, text, StringComparison.Ordinal))
-            {
-                double elapsed = (now - _lastClipAt).TotalMilliseconds;
-                if (elapsed >= 80 && elapsed <= 800)
+                if (_exiting) return;
+                if (DateTime.UtcNow < _ignoreClipboardUntil)
                 {
                     _lastClipText = null;
                     _lastClipAt = DateTime.MinValue;
-                    if (IsForegroundOurs()) return;
-                    if (_settingsForm != null && _settingsForm.Visible) return;
-                    Diag.Debug("Double-copy trigger.");
-                    int requestId = ++_selectionRequestId;
-                    ShowSelectionWithContextAsync(text, false, requestId);
                     return;
                 }
+                if (!IsClipboardDoubleCopyEnabled(_settings))
+                {
+                    _lastClipText = null;
+                    return;
+                }
+                string text = ClipboardHelper.GetText();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    _lastClipText = null;
+                    return;
+                }
+                DateTime now = DateTime.UtcNow;
+                if (_lastClipText != null && string.Equals(_lastClipText, text, StringComparison.Ordinal))
+                {
+                    double elapsed = (now - _lastClipAt).TotalMilliseconds;
+                    if (elapsed >= 80 && elapsed <= 800)
+                    {
+                        _lastClipText = null;
+                        _lastClipAt = DateTime.MinValue;
+                        if (IsForegroundOurs()) return;
+                        if (_settingsForm != null && _settingsForm.Visible) return;
+                        Diag.Info("Trigger double-copy: chars=" + text.Length.ToString() +
+                                  ", elapsedMs=" + ((int)elapsed).ToString() +
+                                  ", fg=" + ForegroundProcessLabel());
+                        int requestId = ++_selectionRequestId;
+                        ShowSelectionWithContextAsync(text, false, requestId);
+                        return;
+                    }
+                }
+                _lastClipText = text;
+                _lastClipAt = now;
             }
-            _lastClipText = text;
-            _lastClipAt = now;
+            catch (Exception ex)
+            {
+                _lastClipText = null;
+                _lastClipAt = DateTime.MinValue;
+                Diag.Exception("Clipboard update handling failed", ex);
+            }
         }
 
         private bool CanStartSelectionTrigger()
@@ -788,6 +920,7 @@ namespace Zhongyi
         private void OnHotkey()
         {
             if (!CanStartSelectionTrigger()) return;
+            Diag.Info("Trigger hotkey: spec=" + _settings.Hotkey + ", fg=" + ForegroundProcessLabel());
             int requestId = ++_selectionRequestId;
             TranslateSelectionViaHotkeyAsync(requestId, true);
         }
@@ -806,7 +939,9 @@ namespace Zhongyi
                 if (elapsed >= DoublePressMinMs && elapsed <= DoublePressMaxMs)
                 {
                     _lastTriggerHotkeyAt = DateTime.MinValue;
-                    Diag.Debug("Double-trigger hotkey.");
+                    Diag.Info("Trigger double-hotkey: spec=" + _settings.TriggerHotkey +
+                              ", elapsedMs=" + ((int)elapsed).ToString() +
+                              ", fg=" + ForegroundProcessLabel());
                     int requestId = ++_selectionRequestId;
                     TranslateSelectionViaHotkeyAsync(requestId, false);
                     return;
@@ -826,6 +961,32 @@ namespace Zhongyi
 
         private async void TranslateSelectionViaHotkeyAsync(int requestId, bool activate)
         {
+            try
+            {
+                await TranslateSelectionViaHotkeyCoreAsync(requestId, activate);
+            }
+            catch (Exception ex)
+            {
+                Diag.Exception("Selection extraction flow failed", ex);
+                if (!_exiting && requestId == _selectionRequestId)
+                {
+                    try
+                    {
+                        ShowPopupError("取词翻译时出错，请重试。", activate);
+                    }
+                    catch (Exception inner)
+                    {
+                        Diag.Exception("Showing extraction error failed", inner);
+                    }
+                }
+            }
+        }
+
+        private async Task TranslateSelectionViaHotkeyCoreAsync(int requestId, bool activate)
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            string mode = activate ? "hotkey" : "double-trigger";
+            Diag.Info("Selection extraction start: mode=" + mode + ", fg=" + ForegroundProcessLabel());
             _ignoreClipboardUntil = DateTime.UtcNow.AddSeconds(4);
             _lastClipText = null;
             _lastClipAt = DateTime.MinValue;
@@ -836,6 +997,7 @@ namespace Zhongyi
             try
             {
                 bool released = await ClipboardHelper.WaitForModifiersReleasedAsync(1300);
+                Diag.Info("Selection extraction: modifiersReleased=" + released.ToString() + ", elapsedMs=" + watch.ElapsedMilliseconds.ToString());
                 if (!released)
                 {
                     error = "请松开快捷键后重试。";
@@ -843,6 +1005,7 @@ namespace Zhongyi
                 else
                 {
                     text = await ClipboardHelper.CopySelectedTextAsync(1600);
+                    Diag.Info("Selection extraction: copiedChars=" + (text == null ? 0 : text.Length).ToString() + ", elapsedMs=" + watch.ElapsedMilliseconds.ToString());
                     if (string.IsNullOrWhiteSpace(text))
                     {
                         text = null;
@@ -852,7 +1015,7 @@ namespace Zhongyi
             }
             catch (Exception ex)
             {
-                Diag.Error("Unable to read the selection by hotkey: " + ex.Message);
+                Diag.Exception("Unable to read the selection by hotkey", ex);
                 error = "读取选中文本失败，请重试。";
             }
             finally
@@ -863,113 +1026,184 @@ namespace Zhongyi
                     {
                         Diag.Error("Unable to restore the clipboard after a hotkey translation.");
                     }
+                    else
+                    {
+                        Diag.Info("Clipboard restored after selection extraction");
+                    }
                 }
                 _ignoreClipboardUntil = DateTime.UtcNow.AddMilliseconds(450);
                 _lastClipText = null;
                 _lastClipAt = DateTime.MinValue;
             }
 
-            if (_exiting || requestId != _selectionRequestId) return;
+            if (_exiting || requestId != _selectionRequestId)
+            {
+                Diag.Info("Selection extraction dropped (stale request): mode=" + mode + ", elapsedMs=" + watch.ElapsedMilliseconds.ToString());
+                return;
+            }
             if (text != null)
             {
+                Diag.Info("Selection extraction complete: mode=" + mode + ", chars=" + text.Length.ToString() + ", elapsedMs=" + watch.ElapsedMilliseconds.ToString());
                 ShowSelectionWithContextAsync(text, activate, requestId);
             }
             else
             {
+                Diag.Warn("Selection extraction found no text: mode=" + mode + ", elapsedMs=" + watch.ElapsedMilliseconds.ToString() +
+                          ", detail=" + (error ?? string.Empty).Replace("\n", " "));
                 ShowPopupError(error ?? "未检测到选中的文本。", activate);
             }
         }
 
         private void TranslateClipboardClicked()
         {
-            if (_exiting) return;
-            _selectionRequestId++;
-            string text = ClipboardHelper.GetText();
-            if (string.IsNullOrWhiteSpace(text))
+            try
             {
-                ShowPopupError("剪贴板里没有文字。", true);
-                return;
+                if (_exiting) return;
+                _selectionRequestId++;
+                string text = ClipboardHelper.GetText();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    ShowPopupError("剪贴板里没有文字。", true);
+                    return;
+                }
+                Diag.Info("Trigger tray: translate clipboard, chars=" + text.Length.ToString());
+                ShowPopup(text, true, null);
             }
-            ShowPopup(text, true, null);
+            catch (Exception ex)
+            {
+                Diag.Exception("Clipboard translation failed", ex);
+            }
         }
 
         private async void ShowSelectionWithContextAsync(string text, bool activate, int requestId)
         {
+            string safeText = text ?? string.Empty;
+            Stopwatch flowWatch = Stopwatch.StartNew();
             try
             {
                 if (_exiting || requestId != _selectionRequestId) return;
                 IntPtr foreground = Native.GetForegroundWindow();
                 uint foregroundPid;
                 Native.GetWindowThreadProcessId(foreground, out foregroundPid);
-                bool wantsContext = !string.IsNullOrWhiteSpace(_settings.ApiKey) &&
-                                    SelectionContextProvider.IsShortSelection(text) &&
-                                    foreground != IntPtr.Zero && foregroundPid != (uint)_currentPid;
+                bool keyReady = !string.IsNullOrWhiteSpace(_settings.ApiKey);
+                bool shortSelection = keyReady && SelectionContextProvider.IsShortSelection(safeText);
+                bool foregroundOurs = foreground == IntPtr.Zero || foregroundPid == (uint)_currentPid;
+                bool wantsContext = keyReady && shortSelection && !foregroundOurs;
+                Diag.Info("Selection flow: chars=" + safeText.Length.ToString() +
+                          ", short=" + shortSelection.ToString() +
+                          ", key=" + keyReady.ToString() +
+                          ", explain=" + _settings.ExplainSelection.ToString() +
+                          ", fg=" + ForegroundProcessLabel() +
+                          ", context=" + (wantsContext ? "try" : "skip"));
                 SelectionContext context = null;
 
                 if (wantsContext)
                 {
-                    Task<UiaSelectionResult> uiaTask = StartUiaTask(text);
+                    Stopwatch uiaWatch = Stopwatch.StartNew();
+                    Diag.Info("UIA start: timeoutMs=" + SelectionContextProvider.UiaTimeoutMs.ToString());
+                    Task<UiaSelectionResult> uiaTask = StartUiaTask(safeText);
                     Task completed = await Task.WhenAny(uiaTask, Task.Delay(SelectionContextProvider.UiaTimeoutMs));
+                    uiaWatch.Stop();
                     if (_exiting || requestId != _selectionRequestId) return;
 
                     UiaSelectionResult uia = null;
-                    if (ReferenceEquals(completed, uiaTask))
+                    bool timedOut = !ReferenceEquals(completed, uiaTask);
+                    if (!timedOut)
                     {
-                        try { uia = await uiaTask; }
-                        catch { uia = null; }
+                        try
+                        {
+                            uia = await uiaTask;
+                        }
+                        catch (Exception ex)
+                        {
+                            Diag.Exception("Awaiting UIA task failed", ex);
+                            uia = null;
+                        }
                     }
-                    if (uia != null && uia.Completed)
+                    bool uiaCompleted = uia != null && uia.Completed;
+                    bool uiaTextControl = uia != null && uia.TextControlFocused;
+                    bool uiaHasContext = uia != null && uia.Context != null && uia.Context.HasAny;
+                    Diag.Info("UIA result: completed=" + uiaCompleted.ToString() +
+                              ", matched=" + (uia != null && uia.SelectionMatched).ToString() +
+                              ", textControl=" + uiaTextControl.ToString() +
+                              ", context=" + uiaHasContext.ToString() +
+                              ", timedOut=" + timedOut.ToString() +
+                              ", elapsedMs=" + uiaWatch.ElapsedMilliseconds.ToString());
+                    if (uiaCompleted)
                     {
                         if (uia.Context != null)
                         {
                             context = uia.Context;
-                            Diag.Debug("Context captured: source=uia, before=" + context.Before.Length.ToString() +
-                                       ", after=" + context.After.Length.ToString());
+                            Diag.Info("Context captured: source=uia, before=" + context.Before.Length.ToString() +
+                                      ", after=" + context.After.Length.ToString());
                         }
-                        else if (!uia.SelectionMatched && !_keyboardContextBusy &&
-                                 Native.GetForegroundWindow() == foreground &&
-                                 CanUseKeyboardContext(foreground, uia))
+                        else
                         {
-                            _keyboardContextBusy = true;
-                            _ignoreClipboardUntil = DateTime.UtcNow.AddSeconds(8);
-                            _lastClipText = null;
-                            _lastClipAt = DateTime.MinValue;
-                            try
+                            bool foregroundSame = Native.GetForegroundWindow() == foreground;
+                            bool fallbackAllowed = !uia.SelectionMatched && !_keyboardContextBusy && foregroundSame &&
+                                                   CanUseKeyboardContext(foreground, uia);
+                            Diag.Info("Keyboard fallback check: allowed=" + fallbackAllowed.ToString() +
+                                      ", matched=" + uia.SelectionMatched.ToString() +
+                                      ", busy=" + _keyboardContextBusy.ToString() +
+                                      ", fgSame=" + foregroundSame.ToString());
+                            if (fallbackAllowed)
                             {
-                                SelectionContext keyboard = await SelectionContextProvider.CaptureKeyboardAsync(text, foreground);
-                                if (keyboard != null && keyboard.HasAny)
-                                {
-                                    context = keyboard;
-                                    Diag.Debug("Context captured: source=keyboard, before=" + keyboard.Before.Length.ToString() +
-                                               ", after=" + keyboard.After.Length.ToString());
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                Diag.Debug("Keyboard context capture failed: " + ex.Message);
-                            }
-                            finally
-                            {
-                                _ignoreClipboardUntil = DateTime.UtcNow.AddMilliseconds(450);
+                                _keyboardContextBusy = true;
+                                _ignoreClipboardUntil = DateTime.UtcNow.AddSeconds(8);
                                 _lastClipText = null;
                                 _lastClipAt = DateTime.MinValue;
-                                _keyboardContextBusy = false;
+                                Stopwatch keyWatch = Stopwatch.StartNew();
+                                Diag.Info("Keyboard fallback start: chars=" + safeText.Length.ToString());
+                                try
+                                {
+                                    SelectionContext keyboard = await SelectionContextProvider.CaptureKeyboardAsync(safeText, foreground);
+                                    if (keyboard != null && keyboard.HasAny)
+                                    {
+                                        context = keyboard;
+                                        Diag.Info("Context captured: source=keyboard, before=" + keyboard.Before.Length.ToString() +
+                                                  ", after=" + keyboard.After.Length.ToString());
+                                    }
+                                    else
+                                    {
+                                        Diag.Info("Keyboard fallback returned no context");
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    Diag.Exception("Keyboard context capture failed", ex);
+                                }
+                                finally
+                                {
+                                    _ignoreClipboardUntil = DateTime.UtcNow.AddMilliseconds(450);
+                                    _lastClipText = null;
+                                    _lastClipAt = DateTime.MinValue;
+                                    _keyboardContextBusy = false;
+                                }
+                                Diag.Info("Keyboard fallback end: elapsedMs=" + keyWatch.ElapsedMilliseconds.ToString());
+                                if (_exiting || requestId != _selectionRequestId) return;
                             }
-                            if (_exiting || requestId != _selectionRequestId) return;
                         }
                     }
                 }
 
                 if (_exiting || requestId != _selectionRequestId) return;
-                ShowPopup(text, activate, context);
+                Diag.Info("Selection flow ready for popup: elapsedMs=" + flowWatch.ElapsedMilliseconds.ToString() +
+                          ", context=" + (context != null && context.HasAny ? "yes" : "no"));
+                ShowPopup(safeText, activate, context);
             }
             catch (Exception ex)
             {
-                Diag.Error("Selection context flow failed: " + ex.Message);
+                Diag.Exception("Selection context flow failed", ex);
                 if (!_exiting && requestId == _selectionRequestId)
                 {
-                    try { ShowPopup(text, activate, null); }
-                    catch { }
+                    try
+                    {
+                        ShowPopup(safeText, activate, null);
+                    }
+                    catch (Exception inner)
+                    {
+                        Diag.Exception("Fallback popup failed", inner);
+                    }
                 }
             }
         }
@@ -986,7 +1220,7 @@ namespace Zhongyi
                 }
                 catch (Exception ex)
                 {
-                    Diag.Debug("UIA worker error: " + ex.Message);
+                    Diag.Exception("UIA worker error", ex);
                 }
                 completion.TrySetResult(result);
             });
@@ -1011,26 +1245,57 @@ namespace Zhongyi
                     processName = (process.ProcessName ?? string.Empty).ToLowerInvariant();
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                Diag.Warn("Keyboard fallback: unable to resolve foreground process: " + ex.Message);
                 return false;
             }
-            if (BrowsersAndShells.Contains(processName)) return false;
-            if (KeyboardContextEditors.Contains(processName)) return true;
-            return uia != null && uia.TextControlFocused;
+            if (BrowsersAndShells.Contains(processName))
+            {
+                Diag.Info("Keyboard fallback skipped: browser/shell process " + processName);
+                return false;
+            }
+            if (KeyboardContextEditors.Contains(processName))
+            {
+                Diag.Info("Keyboard fallback allowed: editor " + processName);
+                return true;
+            }
+            bool textControl = uia != null && uia.TextControlFocused;
+            if (textControl) Diag.Info("Keyboard fallback allowed: UIA text control in " + processName);
+            return textControl;
         }
 
         private void ShowPopup(string text, bool activate, SelectionContext context)
         {
-            if (_exiting) return;
-            if (_settingsForm != null && _settingsForm.Visible) return;
-            GetPopup().Present(text, _settings, activate, context);
+            try
+            {
+                if (_exiting) return;
+                if (_settingsForm != null && _settingsForm.Visible) return;
+                bool hasContext = context != null && context.HasAny;
+                Diag.Info("Popup present: chars=" + (text == null ? 0 : text.Length).ToString() +
+                          ", context=" + (hasContext ? "yes" : "no") +
+                          ", explain=" + _settings.ExplainSelection.ToString());
+                GetPopup().Present(text, _settings, activate, context);
+            }
+            catch (Exception ex)
+            {
+                Diag.Exception("Show popup failed", ex);
+                try { Notify("显示翻译窗口失败", ex.Message, ToolTipIcon.Warning); } catch { }
+            }
         }
 
         private void ShowPopupError(string message, bool activate)
         {
-            if (_exiting) return;
-            GetPopup().PresentError(message, _settings, activate);
+            try
+            {
+                if (_exiting) return;
+                GetPopup().PresentError(message, _settings, activate);
+            }
+            catch (Exception ex)
+            {
+                Diag.Exception("Show popup error failed", ex);
+                try { Notify("显示错误信息失败", ex.Message, ToolTipIcon.Warning); } catch { }
+            }
         }
 
         private void BeginExit()
@@ -1051,6 +1316,7 @@ namespace Zhongyi
         {
             if (_exiting) return;
             _exiting = true;
+            Diag.Info("Exit requested");
             UnhookSystemEvents();
             try
             {

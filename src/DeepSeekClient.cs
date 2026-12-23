@@ -102,7 +102,7 @@ namespace Zhongyi
             }
             LanguageOption target = Languages.Get(resolvedTarget);
             bool hasContext = context != null && context.HasAny;
-            Diag.Debug("Translate request: model=" + _model + ", target=" + target.Code + ", chars=" + sourceText.Length.ToString() +
+            Diag.Info("Translate request: model=" + _model + ", target=" + target.Code + ", chars=" + sourceText.Length.ToString() +
                        ", thinking=" + (SupportsThinkingSwitch(_model) ? "disabled" : "provider-default") +
                        ", explain=" + (explain ? "yes" : "no") +
                        ", context=" + (hasContext ? "yes" : "no") +
@@ -131,7 +131,7 @@ namespace Zhongyi
             }
             if (string.IsNullOrEmpty(result.Explanation))
             {
-                Diag.Debug("Explanation was missing from the structured response.");
+                Diag.Info("Explanation was missing from the structured response.");
             }
             return result;
         }
@@ -272,6 +272,7 @@ namespace Zhongyi
                     if (!response.IsSuccessStatusCode)
                     {
                         string errorBody = await ReadBodySafelyAsync(response);
+                        Diag.Info("API HTTP error: " + ((int)response.StatusCode).ToString());
                         throw BuildHttpError(response.StatusCode, errorBody);
                     }
 
@@ -307,12 +308,12 @@ namespace Zhongyi
                 }
                 catch (HttpRequestException ex)
                 {
-                    Diag.Debug("HTTP error: " + ex.Message);
+                    Diag.Warn("HTTP error: " + ex.GetType().Name + ": " + ex.Message);
                     throw new TranslationException("无法连接 AI 服务，请检查网络、代理或 API 地址。", ex);
                 }
                 catch (IOException ex)
                 {
-                    Diag.Debug("Stream error: " + ex.Message);
+                    Diag.Warn("Stream error: " + ex.GetType().Name + ": " + ex.Message);
                     throw new TranslationException("网络连接中断，请稍后重试。", ex);
                 }
                 catch (ObjectDisposedException ex)
@@ -321,12 +322,12 @@ namespace Zhongyi
                     {
                         throw new OperationCanceledException("翻译已取消。", cancellationToken);
                     }
-                    Diag.Debug("Response disposed: " + ex.Message);
+                    Diag.Warn("Response disposed: " + ex.GetType().Name + ": " + ex.Message);
                     throw new TranslationException("请求超时，请检查网络后重试。", ex);
                 }
                 catch (Exception ex)
                 {
-                    Diag.Error("Unexpected translation error: " + ex.Message);
+                    Diag.Exception("Unexpected translation error", ex);
                     throw new TranslationException("翻译请求失败：" + ex.Message, ex);
                 }
                 finally
@@ -608,7 +609,7 @@ namespace Zhongyi
             {
                 throw new TranslationException("内容被 AI 服务的安全策略拦截，未能完成翻译。");
             }
-            Diag.Debug("Stream finished: chars=" + result.Text.Length.ToString() + " finish=" + result.FinishReason + " tokens=" + result.TotalTokens.ToString());
+            Diag.Info("Stream finished: chars=" + result.Text.Length.ToString() + " finish=" + result.FinishReason + " tokens=" + result.TotalTokens.ToString());
             return result;
         }
 

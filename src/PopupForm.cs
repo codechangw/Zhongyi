@@ -412,6 +412,7 @@ namespace Zhongyi
         {
             if (string.IsNullOrEmpty(_settings.ApiKey))
             {
+                Diag.Warn("Translation skipped: API key is not configured");
                 ShowPreparedError("尚未配置 DeepSeek API Key。\n点击右上角的设置按钮，填入 API Key 后即可开始翻译。", false);
                 return;
             }
@@ -439,6 +440,10 @@ namespace Zhongyi
             _dotsTimer.Start();
             UpdateActionButtons();
             Invalidate();
+            Diag.Info("Translation start: chars=" + _sourceText.Length.ToString() +
+                      ", explain=" + _explainRequested.ToString() +
+                      ", context=" + (_context != null && _context.HasAny ? "yes" : "no") +
+                      ", target=" + _settings.Target);
 
             DeepSeekClient client = new DeepSeekClient(_settings);
             string source = _sourceText;
@@ -544,6 +549,11 @@ namespace Zhongyi
                 UpdateScrollOverlay();
                 ClampToScreen();
                 Invalidate();
+                Diag.Info("Translation done: translationChars=" + _translation.Length.ToString() +
+                          ", explanationChars=" + _explanation.Length.ToString() +
+                          ", tokens=" + _totalTokens.ToString() +
+                          ", truncated=" + _outputTruncated.ToString() +
+                          ", finish=" + (result.FinishReason ?? string.Empty));
             }
             catch (OperationCanceledException)
             {
@@ -551,6 +561,7 @@ namespace Zhongyi
                 {
                     _cts = null;
                     _dotsTimer.Stop();
+                    Diag.Info("Translation canceled");
                     ShowPreparedError("翻译已取消。", true);
                 }
             }
@@ -559,6 +570,7 @@ namespace Zhongyi
                 if (!ReferenceEquals(cts, _cts)) return;
                 _cts = null;
                 _dotsTimer.Stop();
+                Diag.Warn("Translation error shown: " + ex.Message);
                 _state = PopupState.Error;
                 _errorMessage = ex.Message;
                 _retryAllowed = true;
@@ -575,7 +587,7 @@ namespace Zhongyi
                 if (!ReferenceEquals(cts, _cts)) return;
                 _cts = null;
                 _dotsTimer.Stop();
-                Diag.Error("Unexpected popup error: " + ex.Message);
+                Diag.Exception("Unexpected popup error", ex);
                 _state = PopupState.Error;
                 _errorMessage = "翻译失败：" + ex.Message;
                 _retryAllowed = true;

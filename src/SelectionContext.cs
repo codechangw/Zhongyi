@@ -113,13 +113,19 @@ namespace Zhongyi
             UiaSelectionResult result = new UiaSelectionResult();
             try
             {
+                Diag.Info("UIA worker: begin");
                 AutomationElement element = AutomationElement.FocusedElement;
+                Diag.Info("UIA worker: focus acquired");
                 int depth = 0;
                 while (element != null && depth < 9)
                 {
                     bool isPassword = false;
                     try { isPassword = element.Current.IsPassword; } catch { }
-                    if (isPassword) return result;
+                    if (isPassword)
+                    {
+                        Diag.Info("UIA worker: password control, skipped");
+                        return result;
+                    }
                     ControlType controlType = null;
                     try { controlType = element.Current.ControlType; } catch { }
                     if (IsTextControlType(controlType)) result.TextControlFocused = true;
@@ -133,10 +139,12 @@ namespace Zhongyi
                         if (pattern != null)
                         {
                             result.TextControlFocused = true;
+                            Diag.Info("UIA worker: text pattern found at depth=" + depth.ToString());
                             TextPatternRange matched = FindMatchingSelection(pattern, selectedText);
                             if (matched != null)
                             {
                                 result.SelectionMatched = true;
+                                Diag.Info("UIA worker: selection matched, extracting context");
                                 string before = string.Empty;
                                 string after = string.Empty;
                                 try { before = ExtractBefore(matched, MaxContextCharsPerSide); } catch { }
@@ -157,7 +165,7 @@ namespace Zhongyi
             }
             catch (Exception ex)
             {
-                Diag.Debug("UIA context capture error: " + ex.Message);
+                Diag.WarnException("UIA context capture error", ex);
                 result.Completed = false;
                 return result;
             }
@@ -302,7 +310,7 @@ namespace Zhongyi
             }
             catch (Exception ex)
             {
-                Diag.Debug("Keyboard context capture error: " + ex.Message);
+                Diag.WarnException("Keyboard context capture error", ex);
                 return null;
             }
             finally
