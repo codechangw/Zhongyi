@@ -22,6 +22,8 @@ namespace Zhongyi
         public const int WM_KEYUP = 0x0101;
         public const int WM_SIZE = 0x0005;
         public const int WM_SETTEXT = 0x000C;
+        public const int EM_SETMARGINS = 0x00D3;
+        public const int EC_RIGHTMARGIN = 0x0002;
         public const int HTTRANSPARENT = -1;
         public const int SB_VERT = 1;
         public const int SIF_ALL = 0x17;

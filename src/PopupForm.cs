@@ -31,6 +31,7 @@ namespace Zhongyi
         private const int SourceBottomPadLogical = 9;
         private const int SourceCaptionGapLogical = 4;
         private const int SourceSidePadLogical = 12;
+        private const int EditRightMarginLogical = 10;
         private const int DividerGapLogical = 12;
         private const int CaptionGapTopLogical = 11;
         private const int CaptionGapBottomLogical = 7;
@@ -121,6 +122,14 @@ namespace Zhongyi
 
         private Native.HookProc _mouseHookProc;
         private IntPtr _mouseHook = IntPtr.Zero;
+
+        private void ApplyEditRightMargin(RichTextBox box)
+        {
+            if (box == null || !box.IsHandleCreated) return;
+            int margin = Dpi.S(EditRightMarginLogical);
+            if (margin <= 0) return;
+            Native.SendMessage(box.Handle, Native.EM_SETMARGINS, (IntPtr)Native.EC_RIGHTMARGIN, (IntPtr)(margin << 16));
+        }
 
         public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten, Action openManualInput = null)
             : base(palette, 14, true)
@@ -235,6 +244,7 @@ namespace Zhongyi
             _sourceBox.TextChanged += SourceBoxTextChanged;
             _sourceBox.Enter += SourceBoxFocusChanged;
             _sourceBox.Leave += SourceBoxFocusChanged;
+            _sourceBox.HandleCreated += delegate { ApplyEditRightMargin(_sourceBox); };
 
             _sourcePlaceholder = new Label();
             _sourcePlaceholder.AutoSize = false;
@@ -266,6 +276,7 @@ namespace Zhongyi
             _resultBox.Visible = false;
             _resultBox.ShortcutsEnabled = true;
             _resultBox.Scrolled += ResultBoxScrolled;
+            _resultBox.HandleCreated += delegate { ApplyEditRightMargin(_resultBox); };
 
             _scrollOverlay = new ScrollOverlay(_resultBox, palette);
 
@@ -517,6 +528,8 @@ namespace Zhongyi
 
             _shownAt = DateTime.UtcNow;
             _presenting = false;
+            ApplyEditRightMargin(_resultBox);
+            ApplyEditRightMargin(_sourceBox);
             if (!_manualMode && !_activateOnShow)
             {
                 ReleaseSourceFocus();
@@ -1122,6 +1135,12 @@ namespace Zhongyi
 
         private int MeasureDoneHeight(int width)
         {
+            if (!_resultBox.IsHandleCreated)
+            {
+                IntPtr handle = _resultBox.Handle;
+                if (handle == IntPtr.Zero) return Dpi.S(MinResultHLogical);
+            }
+            ApplyEditRightMargin(_resultBox);
             int padX = Dpi.S(PadXLogical);
             int resultWidth = Math.Max(1, width - padX * 2);
             if (_resultBox.Width != resultWidth) _resultBox.Width = resultWidth;
