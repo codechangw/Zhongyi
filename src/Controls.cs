@@ -26,7 +26,8 @@ namespace Zhongyi
     {
         Primary,
         Secondary,
-        Ghost
+        Ghost,
+        Subtle
     }
 
     internal sealed class BufferedPanel : Panel
@@ -173,6 +174,26 @@ namespace Zhongyi
                     fill = _pressed ? _palette.SurfaceHover : (_hover ? Drawing.Blend(_palette.SurfaceAlt, _palette.SurfaceHover, 0.75f) : _palette.SurfaceAlt);
                     textColor = _palette.Text;
                     border = _hover ? _palette.BorderStrong : _palette.Border;
+                }
+                fillSolid = true;
+                drawBorder = true;
+            }
+            else if (_kind == ButtonKind.Subtle)
+            {
+                // Small, quiet action on a tinted surface (for example the copy button in the source card).
+                if (!Enabled)
+                {
+                    fill = _palette.SurfaceAlt;
+                    textColor = _palette.TextMuted;
+                    border = _palette.Border;
+                }
+                else
+                {
+                    fill = _pressed
+                        ? Drawing.Blend(_palette.SurfaceHover, _palette.BorderStrong, 0.55f)
+                        : (_hover ? Drawing.Blend(_palette.SurfaceHover, _palette.BorderStrong, 0.35f) : _palette.SurfaceHover);
+                    textColor = _hover || _pressed ? _palette.Text : _palette.TextSecondary;
+                    border = _hover || _pressed ? _palette.BorderStrong : _palette.Border;
                 }
                 fillSolid = true;
                 drawBorder = true;

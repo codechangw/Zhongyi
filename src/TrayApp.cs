@@ -120,6 +120,7 @@ namespace Zhongyi
         private readonly NotifyIcon _tray;
         private readonly Icon _appIcon;
         private readonly bool _ownsIcon;
+        private readonly Timer _trayClickTimer;
 
         private AppSettings _settings;
         private Palette _palette;
@@ -127,6 +128,7 @@ namespace Zhongyi
         private ToolStripMenuItem _doubleCopyItem;
         private ToolStripMenuItem _autoStartItem;
         private PopupForm _popup;
+        private readonly TranslationCache _translationCache = new TranslationCache();
         private SettingsForm _settingsForm;
         private Timer _startupTimer;
         private bool _hotkeyRegistered;
@@ -135,6 +137,7 @@ namespace Zhongyi
         private string _registeredTriggerHotkey = string.Empty;
         private DateTime _lastTriggerHotkeyAt = DateTime.MinValue;
         private bool _exiting;
+        private bool _traySingleClickPending;
         private bool _systemEventsHooked;
         private string _lastClipText;
         private DateTime _lastClipAt = DateTime.MinValue;
@@ -168,7 +171,34 @@ namespace Zhongyi
             _tray.Icon = _appIcon;
             _tray.Text = BuildTrayText();
             _tray.Visible = true;
-            _tray.DoubleClick += delegate { OpenSettings(); };
+            _trayClickTimer = new Timer();
+            _trayClickTimer.Interval = Math.Max(300, SystemInformation.DoubleClickTime + 40);
+            _trayClickTimer.Tick += delegate
+            {
+                _trayClickTimer.Stop();
+                if (!_traySingleClickPending || _exiting) return;
+                _traySingleClickPending = false;
+                ShowLastTranslationClicked();
+            };
+            _tray.MouseClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                if (e.Clicks > 1)
+                {
+                    _traySingleClickPending = false;
+                    _trayClickTimer.Stop();
+                    return;
+                }
+                _traySingleClickPending = true;
+                _trayClickTimer.Stop();
+                _trayClickTimer.Start();
+            };
+            _tray.DoubleClick += delegate
+            {
+                _traySingleClickPending = false;
+                _trayClickTimer.Stop();
+                OpenSettings();
+            };
 
             _window = new MessageWindow(this);
             bool clipboardOk = Native.AddClipboardFormatListener(_window.Handle);
@@ -338,6 +368,17 @@ namespace Zhongyi
             menu.BackColor = _palette.Surface;
             menu.ForeColor = _palette.Text;
 
+            // Reopening the popup is intentionally separate from the clipboard action:
+            // the in-memory last record is not tied to whatever happens to be copied now.
+            ToolStripMenuItem lastRecord = MenuItem("打开上次翻译");
+            lastRecord.Click += delegate { ShowLastTranslationClicked(); };
+            menu.Opening += delegate
+            {
+                bool hasRecord = _translationCache.Count > 0;
+                lastRecord.Enabled = hasRecord;
+                lastRecord.Text = hasRecord ? "打开上次翻译" : "打开上次翻译（暂无记录）";
+            };
+
             ToolStripMenuItem translate = MenuItem("翻译剪贴板");
             translate.Click += delegate { TranslateClipboardClicked(); };
 
@@ -359,6 +400,7 @@ namespace Zhongyi
             ToolStripMenuItem exit = MenuItem("退出中译");
             exit.Click += delegate { BeginExit(); };
 
+            menu.Items.Add(lastRecord);
             menu.Items.Add(translate);
             menu.Items.Add(manual);
             menu.Items.Add(new ToolStripSeparator());
@@ -809,7 +851,7 @@ namespace Zhongyi
             if (_popup == null || _popup.IsDisposed)
             {
                 _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten, OpenManualInput,
-                    OnPopupSizeChanged, _settings.PopupWidth, _settings.PopupHeight);
+                    OnPopupSizeChanged, _settings.PopupWidth, _settings.PopupHeight, _translationCache);
             }
             return _popup;
         }
@@ -1085,6 +1127,22 @@ namespace Zhongyi
                           ", detail=" + (error ?? string.Empty).Replace("\n", " "));
                 ShowPopupError(error ?? "未检测到选中的文本。", activate);
             }
+        }
+
+        private void ShowLastTranslationClicked()
+        {
+            if (_exiting) return;
+            TranslationRecord record;
+            if (!_translationCache.TryGetMostRecent(out record))
+            {
+                Diag.Info("Tray: open last translation skipped: no record");
+                Notify("中译", "还没有可恢复的翻译记录，请先翻译一段文字。", ToolTipIcon.Info);
+                return;
+            }
+            if (_settingsForm != null && _settingsForm.Visible) return;
+            _selectionRequestId++;
+            Diag.Info("Trigger tray: open last translation, chars=" + record.OriginalText.Length.ToString());
+            GetPopup().PresentRecord(record, _settings, true);
         }
 
         private void TranslateClipboardClicked()
@@ -1369,6 +1427,7 @@ namespace Zhongyi
                 try { _startupTimer.Stop(); _startupTimer.Dispose(); } catch { }
                 _startupTimer = null;
             }
+            try { _trayClickTimer.Stop(); _trayClickTimer.Dispose(); } catch { }
             if (_settingsForm != null)
             {
                 SettingsForm form = _settingsForm;
