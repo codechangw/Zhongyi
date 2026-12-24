@@ -808,9 +808,29 @@ namespace Zhongyi
         {
             if (_popup == null || _popup.IsDisposed)
             {
-                _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten, OpenManualInput);
+                _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten, OpenManualInput,
+                    OnPopupSizeChanged, _settings.PopupWidth, _settings.PopupHeight);
             }
             return _popup;
+        }
+
+        private void OnPopupSizeChanged(int widthLogical, int heightLogical)
+        {
+            if (_settings == null) return;
+            int width = Math.Max(0, widthLogical);
+            int height = Math.Max(0, heightLogical);
+            if (_settings.PopupWidth == width && _settings.PopupHeight == height) return;
+            _settings.PopupWidth = width;
+            _settings.PopupHeight = height;
+            try
+            {
+                SettingsStore.Save(_settings);
+                Diag.Info("Popup size saved: " + width.ToString() + "x" + height.ToString());
+            }
+            catch (Exception ex)
+            {
+                Diag.WarnException("Unable to save popup size", ex);
+            }
         }
 
         private void OpenManualInput()

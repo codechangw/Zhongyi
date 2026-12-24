@@ -20,7 +20,21 @@ namespace Zhongyi
             Error
         }
 
+        [Flags]
+        private enum ResizeEdges
+        {
+            None = 0,
+            Left = 1,
+            Right = 2,
+            Top = 4,
+            Bottom = 8
+        }
+
         private const int LogicalWidth = 480;
+        private const int MinWindowWidthLogical = 400;
+        private const int MinWindowHeightLogical = 300;
+        private const int ResizeEdgeLogical = 6;
+        private const int ResizeCornerLogical = 14;
         private const int PadXLogical = 18;
         private const int HeaderTopLogical = 14;
         private const int HeaderHLogical = 30;
@@ -47,6 +61,7 @@ namespace Zhongyi
         private readonly Action _openSettings;
         private readonly Action _clipboardWritten;
         private readonly Action _openManualInput;
+        private readonly Action<int, int> _popupSizeChanged;
         private readonly ToolTip _tips;
         private readonly System.Windows.Forms.Timer _dotsTimer;
         private readonly System.Windows.Forms.Timer _copyFeedbackTimer;
@@ -105,6 +120,12 @@ namespace Zhongyi
         private int _totalTokens;
         private string _modelUsed = string.Empty;
         private int _sourceLineHeight;
+        private int _customWidthPx;
+        private int _customHeightPx;
+        private ResizeEdges _resizeEdges;
+        private Point _resizeStartScreen;
+        private Rectangle _resizeStartBounds;
+        private Rectangle _resizeWorkingArea;
 
         private Point _anchorCursor;
         private DateTime _shownAt;
@@ -131,12 +152,19 @@ namespace Zhongyi
             Native.SendMessage(box.Handle, Native.EM_SETMARGINS, (IntPtr)Native.EC_RIGHTMARGIN, (IntPtr)(margin << 16));
         }
 
-        public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten, Action openManualInput = null)
+        public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten, Action openManualInput = null,
+            Action<int, int> popupSizeChanged = null, int savedWidthLogical = 0, int savedHeightLogical = 0)
             : base(palette, 14, true)
         {
             _openSettings = openSettings;
             _clipboardWritten = clipboardWritten;
             _openManualInput = openManualInput;
+            _popupSizeChanged = popupSizeChanged;
+            if (savedWidthLogical > 0 && savedHeightLogical > 0)
+            {
+                _customWidthPx = Dpi.S(savedWidthLogical);
+                _customHeightPx = Dpi.S(savedHeightLogical);
+            }
             if (appIcon != null) Icon = appIcon;
 
             Text = "中译";
@@ -239,6 +267,7 @@ namespace Zhongyi
             _sourceBox.TabStop = true;
             _sourceBox.AccessibleName = "原文输入框";
             _sourceBox.Visible = false;
+            _sourceBox.Cursor = Cursors.IBeam;
             _sourceBox.ShortcutsEnabled = true;
             _sourceBox.Scrolled += SourceBoxScrolled;
             _sourceBox.TextChanged += SourceBoxTextChanged;
@@ -274,6 +303,7 @@ namespace Zhongyi
             _resultBox.TabStop = true;
             _resultBox.AccessibleName = "译文";
             _resultBox.Visible = false;
+            _resultBox.Cursor = Cursors.IBeam;
             _resultBox.ShortcutsEnabled = true;
             _resultBox.Scrolled += ResultBoxScrolled;
             _resultBox.HandleCreated += delegate { ApplyEditRightMargin(_resultBox); };
@@ -1052,7 +1082,7 @@ namespace Zhongyi
 
         private void PrepareLayoutForState()
         {
-            int width = Dpi.S(LogicalWidth);
+            int width = CurrentLayoutWidth();
             int desired;
             if (_state == PopupState.Error)
             {
@@ -1116,6 +1146,43 @@ namespace Zhongyi
                    SourceBoxHeight() + Dpi.S(SourceBottomPadLogical);
         }
 
+        private bool HasCustomWindowSize
+        {
+            get { return _customWidthPx > 0 && _customHeightPx > 0; }
+        }
+
+        private int CurrentLayoutWidth()
+        {
+            int min = Dpi.S(MinWindowWidthLogical);
+            if (_customWidthPx > 0) return Math.Max(min, _customWidthPx);
+            return Math.Max(min, Dpi.S(LogicalWidth));
+        }
+
+        private int MinimumWindowHeightPx()
+        {
+            int sourceTop = Dpi.S(SourceTopLogical);
+            int sourceHeight = MeasureSourceHeight();
+            int captionTop;
+            if (sourceHeight > 0)
+            {
+                captionTop = sourceTop + sourceHeight + Dpi.S(DividerGapLogical) + Dpi.S(1) + Dpi.S(CaptionGapTopLogical);
+            }
+            else
+            {
+                captionTop = Dpi.S(HeaderTopLogical) + Dpi.S(HeaderHLogical) + Dpi.S(12);
+            }
+            int resultTop = captionTop + _captionFont.Height + Dpi.S(CaptionGapBottomLogical);
+            int minimumResult = Dpi.S(LoadingResultHLogical);
+            if (_state == PopupState.Error)
+            {
+                int errorHeight = MeasureErrorHeight(CurrentLayoutWidth(), _errorMessage);
+                if (errorHeight > minimumResult) minimumResult = errorHeight;
+            }
+            int required = resultTop + minimumResult + Dpi.S(FooterGapLogical) +
+                           Dpi.S(FooterHLogical) + Dpi.S(BottomPadLogical);
+            return Math.Max(required, Dpi.S(MinWindowHeightLogical));
+        }
+
         private int MeasureErrorHeight(int width, string message)
         {
             int padX = Dpi.S(PadXLogical);
@@ -1156,7 +1223,16 @@ namespace Zhongyi
 
         private void ApplyLayout(int desiredResultHeight)
         {
-            _width = Dpi.S(LogicalWidth);
+            Rectangle workingArea = GetLayoutWorkingArea();
+            int minWidth = Dpi.S(MinWindowWidthLogical);
+            int width = CurrentLayoutWidth();
+            int availableWidth = workingArea.Width - Dpi.S(16);
+            if (availableWidth < minWidth) availableWidth = minWidth;
+            if (width > availableWidth) width = availableWidth;
+            if (width < minWidth) width = minWidth;
+            _width = width;
+            if (HasCustomWindowSize) _customWidthPx = width;
+
             int padX = Dpi.S(PadXLogical);
             _contentLeft = padX;
             _contentRight = _width - padX;
@@ -1182,25 +1258,49 @@ namespace Zhongyi
 
             int captionHeight = _captionFont.Height;
             int resultTop = _captionTop + captionHeight + Dpi.S(CaptionGapBottomLogical);
-            int footerTop = resultTop + desiredResultHeight + Dpi.S(FooterGapLogical);
+            int footerGap = Dpi.S(FooterGapLogical);
             int footerH = Dpi.S(FooterHLogical);
             int bottomPad = Dpi.S(BottomPadLogical);
-            int totalHeight = footerTop + footerH + bottomPad;
+            int minimumResult = Dpi.S(MinResultHLogical);
+            int minHeight = MinimumWindowHeightPx();
+            int maxFormHeight = workingArea.Height - Dpi.S(16);
+            if (maxFormHeight < minHeight) maxFormHeight = minHeight;
 
-            int maxFormHeight = GetLayoutWorkingArea().Height - Dpi.S(16);
-            if (maxFormHeight < Dpi.S(180)) maxFormHeight = Dpi.S(180);
-            if (totalHeight > maxFormHeight)
+            int resultHeight;
+            int totalHeight;
+            if (HasCustomWindowSize)
             {
-                int minimumResult = Dpi.S(MinResultHLogical);
-                int reduce = totalHeight - maxFormHeight;
-                int newResult = desiredResultHeight - reduce;
-                if (newResult < minimumResult) newResult = minimumResult;
-                desiredResultHeight = newResult;
-                footerTop = resultTop + desiredResultHeight + Dpi.S(FooterGapLogical);
-                totalHeight = footerTop + footerH + bottomPad;
+                int targetHeight = Math.Max(_customHeightPx, minHeight);
+                if (targetHeight > maxFormHeight) targetHeight = maxFormHeight;
+                resultHeight = targetHeight - resultTop - footerGap - footerH - bottomPad;
+                if (resultHeight < minimumResult)
+                {
+                    resultHeight = minimumResult;
+                    targetHeight = resultTop + resultHeight + footerGap + footerH + bottomPad;
+                }
+                _customHeightPx = targetHeight;
+                totalHeight = targetHeight;
+            }
+            else
+            {
+                resultHeight = desiredResultHeight;
+                totalHeight = resultTop + resultHeight + footerGap + footerH + bottomPad;
+                if (totalHeight < minHeight)
+                {
+                    resultHeight += minHeight - totalHeight;
+                    totalHeight = minHeight;
+                }
+                if (totalHeight > maxFormHeight)
+                {
+                    int newResult = resultHeight - (totalHeight - maxFormHeight);
+                    if (newResult < minimumResult) newResult = minimumResult;
+                    resultHeight = newResult;
+                    totalHeight = resultTop + resultHeight + footerGap + footerH + bottomPad;
+                }
             }
 
-            _resultRect = new Rectangle(padX, resultTop, _width - padX * 2, desiredResultHeight);
+            int footerTop = resultTop + resultHeight + footerGap;
+            _resultRect = new Rectangle(padX, resultTop, _width - padX * 2, resultHeight);
             _footerTop = footerTop;
             ClientSize = new Size(_width, totalHeight);
 
@@ -1361,6 +1461,159 @@ namespace Zhongyi
             return value;
         }
 
+        private ResizeEdges HitTestResize(Point point)
+        {
+            int w = ClientSize.Width;
+            int h = ClientSize.Height;
+            if (w <= 0 || h <= 0) return ResizeEdges.None;
+            int edge = Dpi.S(ResizeEdgeLogical);
+            int corner = Dpi.S(ResizeCornerLogical);
+            bool left = point.X <= edge;
+            bool right = point.X >= w - edge - 1;
+            bool top = point.Y <= edge;
+            bool bottom = point.Y >= h - edge - 1;
+            bool cornerLeft = point.X <= corner;
+            bool cornerRight = point.X >= w - corner - 1;
+            bool cornerTop = point.Y <= corner;
+            bool cornerBottom = point.Y >= h - corner - 1;
+
+            if (cornerLeft && cornerTop) return ResizeEdges.Left | ResizeEdges.Top;
+            if (cornerRight && cornerTop) return ResizeEdges.Right | ResizeEdges.Top;
+            if (cornerLeft && cornerBottom) return ResizeEdges.Left | ResizeEdges.Bottom;
+            if (cornerRight && cornerBottom) return ResizeEdges.Right | ResizeEdges.Bottom;
+            if (left) return ResizeEdges.Left;
+            if (right) return ResizeEdges.Right;
+            if (top) return ResizeEdges.Top;
+            if (bottom) return ResizeEdges.Bottom;
+            return ResizeEdges.None;
+        }
+
+        private static Cursor CursorForResize(ResizeEdges edges)
+        {
+            bool left = (edges & ResizeEdges.Left) != 0;
+            bool right = (edges & ResizeEdges.Right) != 0;
+            bool top = (edges & ResizeEdges.Top) != 0;
+            bool bottom = (edges & ResizeEdges.Bottom) != 0;
+            if ((left && top) || (right && bottom)) return Cursors.SizeNWSE;
+            if ((right && top) || (left && bottom)) return Cursors.SizeNESW;
+            if (left || right) return Cursors.SizeWE;
+            if (top || bottom) return Cursors.SizeNS;
+            return Cursors.Default;
+        }
+
+        private void BeginResize(ResizeEdges edges, Point screenPoint)
+        {
+            if (edges == ResizeEdges.None) return;
+            _resizeEdges = edges;
+            _resizeStartScreen = screenPoint;
+            _resizeStartBounds = Bounds;
+            _resizeWorkingArea = Screen.FromRectangle(Bounds).WorkingArea;
+            Cursor = CursorForResize(edges);
+            Capture = true;
+        }
+
+        private void UpdateResize(Point screenPoint)
+        {
+            if (_resizeEdges == ResizeEdges.None) return;
+            Rectangle start = _resizeStartBounds;
+            Rectangle area = _resizeWorkingArea;
+            int dx = screenPoint.X - _resizeStartScreen.X;
+            int dy = screenPoint.Y - _resizeStartScreen.Y;
+            int minWidth = Dpi.S(MinWindowWidthLogical);
+            int minHeight = MinimumWindowHeightPx();
+            if (minWidth > area.Width) minWidth = area.Width;
+            if (minHeight > area.Height) minHeight = area.Height;
+
+            int newLeft = start.Left;
+            int newTop = start.Top;
+            int newWidth = start.Width;
+            int newHeight = start.Height;
+
+            if ((_resizeEdges & ResizeEdges.Left) != 0)
+            {
+                newLeft = Math.Min(start.Right - minWidth, Math.Max(area.Left, start.Left + dx));
+                newLeft = Math.Min(newLeft, start.Right - minWidth);
+                newWidth = start.Right - newLeft;
+            }
+            else if ((_resizeEdges & ResizeEdges.Right) != 0)
+            {
+                int newRight = Math.Min(area.Right, start.Left + Math.Max(minWidth, start.Width + dx));
+                newLeft = start.Left;
+                newWidth = Math.Max(minWidth, newRight - newLeft);
+            }
+
+            if ((_resizeEdges & ResizeEdges.Top) != 0)
+            {
+                newTop = Math.Min(start.Bottom - minHeight, Math.Max(area.Top, start.Top + dy));
+                newTop = Math.Min(newTop, start.Bottom - minHeight);
+                newHeight = start.Bottom - newTop;
+            }
+            else if ((_resizeEdges & ResizeEdges.Bottom) != 0)
+            {
+                int newBottom = Math.Min(area.Bottom, start.Top + Math.Max(minHeight, start.Height + dy));
+                newTop = start.Top;
+                newHeight = Math.Max(minHeight, newBottom - newTop);
+            }
+
+            if (newWidth > area.Width) newWidth = area.Width;
+            if (newHeight > area.Height) newHeight = area.Height;
+            if (newWidth < minWidth) newWidth = minWidth;
+            if (newHeight < minHeight) newHeight = minHeight;
+            if (newLeft + newWidth > area.Right) newLeft = Math.Max(area.Left, area.Right - newWidth);
+            if (newTop + newHeight > area.Bottom) newTop = Math.Max(area.Top, area.Bottom - newHeight);
+            if (newLeft < area.Left) newLeft = area.Left;
+            if (newTop < area.Top) newTop = area.Top;
+
+            if (newWidth == _customWidthPx && newHeight == _customHeightPx &&
+                newLeft == Left && newTop == Top) return;
+
+            _customWidthPx = newWidth;
+            _customHeightPx = newHeight;
+            if (Location.X != newLeft || Location.Y != newTop) Location = new Point(newLeft, newTop);
+            ApplyLayout(0);
+        }
+
+        private void EndResize()
+        {
+            if (_resizeEdges == ResizeEdges.None) return;
+            _resizeEdges = ResizeEdges.None;
+            if (Capture) Capture = false;
+            Cursor = Cursors.Default;
+            if (!HasCustomWindowSize) return;
+            ApplyLayout(0);
+            ClampToScreen();
+            NotifyWindowSizeChanged();
+            Diag.Info("Popup resized: " + _customWidthPx.ToString() + "x" + _customHeightPx.ToString() +
+                      " px (" + ToLogical(_customWidthPx).ToString() + "x" + ToLogical(_customHeightPx).ToString() + " logical)");
+        }
+
+        private void NotifyWindowSizeChanged()
+        {
+            if (_popupSizeChanged == null) return;
+            if (HasCustomWindowSize) _popupSizeChanged(ToLogical(_customWidthPx), ToLogical(_customHeightPx));
+            else _popupSizeChanged(0, 0);
+        }
+
+        private static int ToLogical(int pixels)
+        {
+            if (pixels <= 0) return 0;
+            if (Dpi.Factor <= 0f) return pixels;
+            return (int)Math.Round(pixels / Dpi.Factor);
+        }
+
+        private void ResetWindowSize()
+        {
+            _resizeEdges = ResizeEdges.None;
+            if (Capture) Capture = false;
+            _customWidthPx = 0;
+            _customHeightPx = 0;
+            Cursor = Cursors.Default;
+            PrepareLayoutForState();
+            ClampToScreen();
+            if (_popupSizeChanged != null) _popupSizeChanged(0, 0);
+            Diag.Info("Popup size reset to auto");
+        }
+
         protected override bool ShowWithoutActivation
         {
             get { return !_activateOnShow; }
@@ -1376,26 +1629,83 @@ namespace Zhongyi
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
-            if (!Visible || _pinned || _closingForExit) return;
+            if (!Visible || _pinned || _closingForExit || _resizeEdges != ResizeEdges.None) return;
             if ((DateTime.UtcNow - _shownAt).TotalMilliseconds < 300) return;
             HidePopup();
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left && e.Y <= _headerDragHeight)
+            if (e.Button == MouseButtons.Left)
             {
-                Chrome.BeginDrag(this);
-                return;
+                ResizeEdges hit = HitTestResize(e.Location);
+                if (hit != ResizeEdges.None)
+                {
+                    if (e.Clicks >= 2 && hit == (ResizeEdges.Right | ResizeEdges.Bottom))
+                    {
+                        ResetWindowSize();
+                        return;
+                    }
+                    BeginResize(hit, Cursor.Position);
+                    return;
+                }
+                if (e.Y <= _headerDragHeight)
+                {
+                    Chrome.BeginDrag(this);
+                    return;
+                }
             }
             base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (_resizeEdges != ResizeEdges.None)
+            {
+                Cursor = CursorForResize(_resizeEdges);
+                UpdateResize(Cursor.Position);
+                base.OnMouseMove(e);
+                return;
+            }
+            ResizeEdges hover = HitTestResize(e.Location);
+            Cursor = CursorForResize(hover);
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (_resizeEdges != ResizeEdges.None && e.Button == MouseButtons.Left)
+            {
+                EndResize();
+                return;
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_resizeEdges == ResizeEdges.None) Cursor = Cursors.Default;
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (_resizeEdges == ResizeEdges.None || Capture) return;
+            _resizeEdges = ResizeEdges.None;
+            Cursor = Cursors.Default;
+            if (HasCustomWindowSize)
+            {
+                NotifyWindowSizeChanged();
+                Diag.Info("Popup resize capture lost");
+            }
         }
 
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == Native.WM_APP_OUTSIDE_CLICK)
             {
-                if (Visible && !_pinned) HidePopup();
+                if (Visible && !_pinned && _resizeEdges == ResizeEdges.None) HidePopup();
                 return;
             }
             base.WndProc(ref m);
@@ -1473,6 +1783,21 @@ namespace Zhongyi
             }
 
             DrawFooter(g);
+            DrawResizeGrip(g);
+        }
+
+        private void DrawResizeGrip(Graphics g)
+        {
+            int right = Width - Dpi.S(6);
+            int bottom = Height - Dpi.S(6);
+            using (Pen pen = new Pen(Palette.BorderStrong, Dpi.SF(1f)))
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    int offset = Dpi.S(5 + i * 3);
+                    g.DrawLine(pen, right - offset, bottom, right, bottom - offset);
+                }
+            }
         }
 
         private void DrawHeader(Graphics g)
@@ -1637,7 +1962,8 @@ namespace Zhongyi
             int right = _copySourceButton.Left - Dpi.S(10);
             if (right <= left) return;
             Rectangle hintRect = new Rectangle(left, _footerTop, right - left, Dpi.S(FooterHLogical));
-            TextRenderer.DrawText(g, "AI 生成内容仅供参考", _footerFont, hintRect, Palette.TextMuted,
+            string hint = right - left < Dpi.S(96) ? "仅供参考" : "AI 生成内容仅供参考";
+            TextRenderer.DrawText(g, hint, _footerFont, hintRect, Palette.TextMuted,
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
 
@@ -1671,7 +1997,7 @@ namespace Zhongyi
         {
             try
             {
-                if (nCode >= 0 && Visible && !_pinned && !_closingForExit)
+                if (nCode >= 0 && Visible && !_pinned && !_closingForExit && _resizeEdges == ResizeEdges.None)
                 {
                     int message = wParam.ToInt32();
                     if (message == Native.WM_LBUTTONDOWN || message == Native.WM_RBUTTONDOWN ||

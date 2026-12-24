@@ -20,6 +20,8 @@ namespace Zhongyi
         public string Hotkey = string.Empty;
         public bool AutoStart = false;
         public string Theme = "system";
+        public int PopupWidth = 0;
+        public int PopupHeight = 0;
 
         public static AppSettings CreateDefault()
         {
@@ -40,6 +42,8 @@ namespace Zhongyi
             copy.Hotkey = Hotkey;
             copy.AutoStart = AutoStart;
             copy.Theme = Theme;
+            copy.PopupWidth = PopupWidth;
+            copy.PopupHeight = PopupHeight;
             return copy;
         }
 
@@ -63,6 +67,10 @@ namespace Zhongyi
             HotkeySpec triggerSpec = null;
             if (!HotkeySpec.TryParse(TriggerHotkey, out triggerSpec)) TriggerHotkey = "Ctrl+C";
             else TriggerHotkey = triggerSpec.Text;
+            if (PopupWidth < 0) PopupWidth = 0;
+            if (PopupHeight < 0) PopupHeight = 0;
+            if (PopupWidth > 10000) PopupWidth = 10000;
+            if (PopupHeight > 10000) PopupHeight = 10000;
         }
     }
 
@@ -80,6 +88,8 @@ namespace Zhongyi
         public string Hotkey { get; set; }
         public bool AutoStart { get; set; }
         public string Theme { get; set; }
+        public int? PopupWidth { get; set; }
+        public int? PopupHeight { get; set; }
     }
 
     internal static class SettingsStore
@@ -156,6 +166,8 @@ namespace Zhongyi
                         if (dto.FollowSelection.HasValue) settings.FollowSelection = dto.FollowSelection.Value;
                         if (dto.ExplainSelection.HasValue) settings.ExplainSelection = dto.ExplainSelection.Value;
                         settings.AutoStart = dto.AutoStart;
+                        if (dto.PopupWidth.HasValue) settings.PopupWidth = dto.PopupWidth.Value;
+                        if (dto.PopupHeight.HasValue) settings.PopupHeight = dto.PopupHeight.Value;
                     }
                 }
             }
@@ -182,7 +194,7 @@ namespace Zhongyi
         {
             settings.Normalize();
             SettingsDto dto = new SettingsDto();
-            dto.Version = 4;
+            dto.Version = 5;
             dto.ApiKeyProtected = string.IsNullOrEmpty(settings.ApiKey) ? string.Empty : Protect(settings.ApiKey);
             dto.BaseUrl = settings.BaseUrl;
             dto.Model = settings.Model;
@@ -194,6 +206,8 @@ namespace Zhongyi
             dto.Hotkey = settings.Hotkey;
             dto.AutoStart = settings.AutoStart;
             dto.Theme = settings.Theme;
+            dto.PopupWidth = settings.PopupWidth;
+            dto.PopupHeight = settings.PopupHeight;
 
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             string json = serializer.Serialize(dto);
