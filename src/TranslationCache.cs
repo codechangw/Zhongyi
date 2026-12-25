@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Zhongyi
 {
-    /// <summary>Immutable copy of one temporary record for restoring the last translation in the popup.</summary>
+    /// <summary>一条临时记录的不可变副本，供托盘「打开上次翻译」恢复使用。</summary>
     internal sealed class TranslationRecord
     {
         public readonly TranslationCacheKey Key;
@@ -19,9 +19,9 @@ namespace Zhongyi
     }
 
     /// <summary>
-    /// Identifies a translation request. Context and output-affecting settings are part of the key,
-    /// so the same word in a different sentence (or with a different target/model) is not reused.
-    /// The source text is kept in memory only and is never written to disk or logged by this type.
+    /// 一次翻译请求的缓存键。上下文和影响输出的设置都参与键计算，
+    /// 因此同一个词在不同句子、不同目标语言或模型下不会被错误复用。
+    /// 原文只保存在内存中，此类型不写磁盘也不记日志。
     /// </summary>
     internal sealed class TranslationCacheKey : IEquatable<TranslationCacheKey>
     {
@@ -81,14 +81,15 @@ namespace Zhongyi
     }
 
     /// <summary>
-    /// Small in-memory LRU of successful translations for the current Zhongyi process.
-    /// A cache hit is displayed immediately without another API request; an explicit retry
-    /// ("翻译" / Ctrl+Enter) still bypasses it so the user can always request a fresh result.
+    /// 仅存在于当前进程内存中的小型 LRU 成功译文缓存。
+    /// 命中时直接显示、不再请求 API；但用户点「翻译」或按 Ctrl+Enter 主动重试会绕过缓存，
+    /// 以便随时拿到模型的最新结果。
     /// </summary>
     internal sealed class TranslationCache
     {
         public const int DefaultCapacity = 24;
 
+        // 字典负责 O(1) 查找，链表头尾表示最近/最久使用，容量满时淘汰链表尾节点。
         private sealed class Entry
         {
             public TranslationCacheKey Key;
@@ -123,8 +124,8 @@ namespace Zhongyi
         }
 
         /// <summary>
-        /// Looks up a cached result. If originalText is supplied, it becomes the text restored by
-        /// the "last translation" action (it can differ from the key when input exceeded 4,000 chars).
+        /// 查找缓存结果。传入 originalText 时会覆盖「上次翻译」恢复用的完整原文
+        /// （输入超过 4,000 字时，缓存键里只有截断后的预览文本，两者会不一致）。
         /// </summary>
         public bool TryGet(TranslationCacheKey key, string originalText, out TranslationResult result)
         {
@@ -182,8 +183,8 @@ namespace Zhongyi
         }
 
         /// <summary>
-        /// Returns the most recently translated/retrieved record. Closing the popup does not
-        /// remove it; only a new successful translation/cache hit reorders it, and process exit clears it.
+        /// 返回最近一次成功翻译或命中的记录。关闭浮窗不会清除它，
+        /// 只有新的成功翻译/缓存命中会改变顺序，进程退出后自然清空。
         /// </summary>
         public bool TryGetMostRecent(out TranslationRecord record)
         {
@@ -207,6 +208,7 @@ namespace Zhongyi
             }
         }
 
+        // 存入/取出都做值拷贝，防止调用方改动缓存中的 Result 对象。
         private static TranslationResult Clone(TranslationResult source)
         {
             TranslationResult copy = new TranslationResult();

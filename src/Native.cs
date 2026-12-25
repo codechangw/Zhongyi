@@ -1,3 +1,4 @@
+// Win32 API 封装：剪贴板监听、全局快捷键、低级鼠标钩子、SendInput 按键注入与键盘毁键计算。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,6 +13,7 @@ namespace Zhongyi
 {
     internal static class Native
     {
+        // Windows 消息常量：系统剪贴板、热键、滚动、鼠标、键盘与自绘命中测试。
         public const int WM_CLIPBOARDUPDATE = 0x031D;
         public const int WM_HOTKEY = 0x0312;
         public const int WM_VSCROLL = 0x0115;
@@ -28,6 +30,7 @@ namespace Zhongyi
         public const int SB_VERT = 1;
         public const int SIF_ALL = 0x17;
         public const int SM_CXVSCROLL = 2;
+        // 应用自定义消息（WM_APP 之后）：第二实例激活、系统主题变化、点击浮窗外。
         public const int WM_APP = 0x8000;
         public const int WM_APP_ACTIVATE = WM_APP + 1;
         public const int WM_APP_THEME_CHANGED = WM_APP + 2;
@@ -37,6 +40,7 @@ namespace Zhongyi
         public const int WM_RBUTTONDOWN = 0x0204;
         public const int WM_MBUTTONDOWN = 0x0207;
         public const int WM_XBUTTONDOWN = 0x020B;
+        // SendInput / RegisterHotKey 用到的输入类型、按键标志与修饰键常量。
         public const int INPUT_KEYBOARD = 1;
         public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
         public const uint KEYEVENTF_KEYUP = 0x0002;
@@ -129,6 +133,7 @@ namespace Zhongyi
             public ushort wParamH;
         }
 
+        // P/Invoke 声明：按用途分组为剪贴板监听、全局热键、窗口查询、输入注入与消息钩子。
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool AddClipboardFormatListener(IntPtr hwnd);
         [DllImport("user32.dll", SetLastError = true)]
@@ -173,12 +178,14 @@ namespace Zhongyi
             return (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
         }
 
+        // 左右 Shift/Ctrl/Alt 以及 Win 键，用于等待用户松开触发快捷键后再模拟按键。
         public static bool IsModifierDown()
         {
             return IsKeyDown(0xA0) || IsKeyDown(0xA1) || IsKeyDown(0xA2) || IsKeyDown(0xA3) ||
                    IsKeyDown(0xA4) || IsKeyDown(0xA5) || IsKeyDown(0x5B) || IsKeyDown(0x5C);
         }
 
+        // 通过 SendInput 模拟一次 Ctrl+C（按 Ctrl → 按 C → 抬 C → 抬 Ctrl）。
         public static bool SendCtrlC()
         {
             INPUT[] inputs = new INPUT[4];
@@ -192,8 +199,8 @@ namespace Zhongyi
         }
 
         /// <summary>
-        /// Sends a chord such as Ctrl+Shift+Left repeated N times. The modifiers are held
-        /// for the whole sequence and released in reverse order at the end.
+        /// 连续发送 N 次组合键（如 Ctrl+Shift+Left）。修饰键全程保持按下，
+        /// 结束时按相反顺序释放，用于键盘方式扩展选区。
         /// </summary>
         public static bool SendKeyChord(bool ctrl, bool shift, bool alt, ushort virtualKey, int repeat)
         {
@@ -217,6 +224,7 @@ namespace Zhongyi
             return sent == array.Length;
         }
 
+        // 方向键、PageUp/Down、Home/End、Insert、Delete 需要标记 KEYEVENTF_EXTENDEDKEY。
         private static bool IsExtendedKey(ushort virtualKey)
         {
             return (virtualKey >= 0x21 && virtualKey <= 0x28) || virtualKey == 0x2D || virtualKey == 0x2E;
@@ -237,7 +245,7 @@ namespace Zhongyi
         }
     }
 
-    /// <summary>Parses and formats global shortcuts such as "Ctrl+Alt+Q".</summary>
+    /// <summary>解析与规范化全局快捷键字符串（如 "Ctrl+Alt+Q"），并转换为 Win32 修饰键与虚拟键码。</summary>
     internal sealed class HotkeySpec
     {
         public uint Modifiers;
@@ -337,6 +345,7 @@ namespace Zhongyi
         }
     }
 
+    /// <summary>剪贴板读写封装：对短暂占用做重试，并支持临时覆写后完整还原原剪贴板内容。</summary>
     internal static class ClipboardHelper
     {
         public static string GetText()
@@ -373,9 +382,8 @@ namespace Zhongyi
         }
 
         /// <summary>
-        /// Copies the current clipboard into an independent DataObject before we temporarily
-        /// overwrite it with a selection copy. The object returned by Clipboard.GetDataObject()
-        /// is tied to the live clipboard and cannot be used to restore it after it changed.
+        /// 在临时用选区文本覆写剪贴板前，把现有内容复制成独立的 DataObject。
+        /// Clipboard.GetDataObject() 返回的对象绑定实时剪贴板，内容变化后无法用来还原。
         /// </summary>
         public static IDataObject CloneClipboardData()
         {
@@ -401,7 +409,7 @@ namespace Zhongyi
                     }
                     catch
                     {
-                        // Vendor-specific clipboard formats may not be readable; preserve what we can.
+                        // 厂商私有剪贴板格式可能不可读，能保留多少就保留多少。
                     }
                 }
                 return added ? clone : null;
@@ -434,7 +442,7 @@ namespace Zhongyi
             {
                 try { return new Bitmap(image); } catch { return null; }
             }
-            // Unknown handle-based formats are intentionally skipped.
+            // 基于句柄、无法脱离源进程存活的私有格式有意跳过。
             return null;
         }
 
@@ -489,7 +497,7 @@ namespace Zhongyi
             }
         }
 
-        /// <summary>Sends Ctrl+C and waits for the clipboard sequence number to change.</summary>
+        /// <summary>发送 Ctrl+C，并以系统剪贴板序号变化为准等待复制完成，避免读到旧内容。</summary>
         public static async Task<string> CopySelectedTextAsync(int timeoutMs)
         {
             uint before = Native.GetClipboardSequenceNumber();

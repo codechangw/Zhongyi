@@ -1,3 +1,4 @@
+// 程序入口：区分主程序与 UIA 取词子进程，负责单实例互斥、全局异常兜底与诊断收尾。
 using System;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -8,13 +9,19 @@ namespace Zhongyi
 {
     internal static class Program
     {
+        // 单实例互斥量，Local\ 前缀表示只在当前用户会话内生效，避免重复启动多个托盘实例。
         private const string MutexName = @"Local\Zhongyi.SingleInstance.v1";
+        // 第二实例启动时通过该事件通知已有实例打开设置窗口，随后自身立即退出。
         private const string ActivateEventName = @"Local\Zhongyi.Activate.v1";
+        // 防止 FirstChanceException 回调内部再抛异常造成递归重入。
         [ThreadStatic] private static bool _inFirstChanceLog;
 
+        // STA 线程是 WinForms 与 UI Automation 的要求。
         [STAThread]
         private static int Main(string[] args)
         {
+            // 同一 exe 以 --uia-worker 启动时作为隐藏子进程运行：把 UIA 当作不可信的原生代码隔离，
+            // 第三方提供程序崩溃或卡死不会拖垮托盘主进程。
             if (UiaWorkerProcess.IsWorkerInvocation(args))
             {
                 return UiaWorkerProcess.RunWorker();
@@ -33,6 +40,7 @@ namespace Zhongyi
                 }
             }
 
+            // 互斥量创建失败（例如系统拒绝命名对象）时按单实例处理，避免因诊断能力缺失而拒绝启动。
             bool createdNew;
             Mutex mutex = null;
             try

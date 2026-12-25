@@ -1,3 +1,4 @@
+// 就近弹出的翻译浮窗：不抢焦点、流式显示译文与解释、可固定/调整尺寸、点击窗外自动收起。
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -11,6 +12,7 @@ namespace Zhongyi
 {
     internal sealed class PopupForm : ChromeForm
     {
+        // 浮窗生命周期状态：决定结果区显示加载动画、流式文本、最终结果还是错误卡片。
         private enum PopupState
         {
             Idle,
@@ -20,6 +22,7 @@ namespace Zhongyi
             Error
         }
 
+        // 自绘边缘拖拽缩放命中的边或角，组合位标志。
         [Flags]
         private enum ResizeEdges
         {
@@ -30,6 +33,7 @@ namespace Zhongyi
             Bottom = 8
         }
 
+        // 所有布局常量均为 96 DPI 下的逻辑像素，由 ApplyLayout 统一换算并排布。
         private const int LogicalWidth = 480;
         private const int MinWindowWidthLogical = 400;
         private const int MinWindowHeightLogical = 300;
@@ -93,11 +97,13 @@ namespace Zhongyi
 
         private AppSettings _settings = AppSettings.CreateDefault();
         private PopupState _state = PopupState.Idle;
+        // _sourceText 是实际送去翻译的文本（可能已按 4,000 字截断）。
         private string _sourceText = string.Empty;
-        // When the visible/base source is unchanged this is what "复制原文" returns.
-        // It differs from _baseInput only when the original was too long and the input is a preview.
+        // 可见原文未改动时「复制原文」返回 _baseCopyText；
+        // 仅当原始输入超长、界面里只显示预览时，它才与 _baseInput 不同。
         private string _baseCopyText = string.Empty;
         private string _baseInput = string.Empty;
+        // 采集上下文时的原文快照，用户编辑原文后即作废对应上下文。
         private string _contextInput;
         private bool _manualMode;
         private bool _suppressSourceEvents;
@@ -148,6 +154,7 @@ namespace Zhongyi
         private Native.HookProc _mouseHookProc;
         private IntPtr _mouseHook = IntPtr.Zero;
 
+        // 给结果/原文文本框留出右边距，避免文字贴着自绘滚动条。
         private void ApplyEditRightMargin(RichTextBox box)
         {
             if (box == null || !box.IsHandleCreated) return;
@@ -350,11 +357,12 @@ namespace Zhongyi
             _copyFeedbackTimer.Interval = 1500;
             _copyFeedbackTimer.Tick += CopyFeedbackTick;
 
+            // 低级鼠标钩子只在浮窗可见时安装，用于感知点击窗外并自动收起。
             _mouseHookProc = new Native.HookProc(MouseHookProc);
             _statusColor = palette.TextMuted;
         }
 
-        /// <summary>Translate text that is already available (for example from a double Ctrl+C).</summary>
+        /// <summary>展示并翻译已有文本（例如连按两次 Ctrl+C 或快捷键取到的选区）。</summary>
         public void Present(string text, AppSettings settings, bool activate, SelectionContext context)
         {
             if (IsDisposed) return;
@@ -367,6 +375,7 @@ namespace Zhongyi
             string full = (text ?? string.Empty).Trim();
             string display = full;
             bool truncated = false;
+            // 截断时避开代理对高位，防止把 emoji 等补充字符切成乱码。
             if (display.Length > DeepSeekClient.MaxInputChars)
             {
                 int cut = DeepSeekClient.MaxInputChars;
@@ -402,6 +411,7 @@ namespace Zhongyi
                 return;
             }
 
+            // 命中缓存立即显示，不再消耗 API 请求；主动点「翻译」时不走缓存。
             bool explainRequested = _settings.ExplainSelection;
             TranslationResult cached;
             if (_translationCache.TryGet(CreateCacheKey(explainRequested), _baseCopyText, out cached))
@@ -434,10 +444,7 @@ namespace Zhongyi
             StartRequest();
         }
 
-        /// <summary>
-        /// Reopens the most recent completed translation from the in-memory record without
-        /// reading the clipboard and without making an API request.
-        /// </summary>
+        /// <summary>从内存记录恢复最近一次完成的翻译，不读剪贴板也不请求 API。</summary>
         public void PresentRecord(TranslationRecord record, AppSettings settings, bool activate)
         {
             if (IsDisposed || record == null || record.Key == null || record.Result == null) return;
@@ -484,6 +491,7 @@ namespace Zhongyi
                       ", target=" + record.Key.Target);
         }
 
+        // 手动输入模式：清空原文、强制固定窗口，等待用户输入并点「翻译」或按 Ctrl+Enter。
         public void PresentManual(AppSettings settings, bool activate)
         {
             if (IsDisposed) return;
@@ -587,6 +595,7 @@ namespace Zhongyi
             ShowPrepared(_activateOnShow);
         }
 
+        // 统一处理定位与显示：跟随光标还是保留上次位置由 FollowSelection 与固定状态决定。
         private void ShowPrepared(bool activate)
         {
             bool wasVisible = Visible;
@@ -647,6 +656,7 @@ namespace Zhongyi
             UpdateScrollOverlay();
         }
 
+        // 缓存键包含原文、目标语言、模型、地址、上下文和是否附带解释，避免串用结果。
         private TranslationCacheKey CreateCacheKey(bool explainRequested)
         {
             bool hasContext = _context != null && _context.HasAny;
@@ -660,6 +670,7 @@ namespace Zhongyi
                 explainRequested);
         }
 
+        // 发起一次流式翻译；用 CancellationTokenSource 标识本次请求，旧请求结果会被丢弃。
         private void StartRequest()
         {
             if (string.IsNullOrEmpty(_settings.ApiKey))
@@ -704,6 +715,7 @@ namespace Zhongyi
             Task task = RunTranslationAsync(client, cts, source, target, cacheKey, originalText);
         }
 
+        // 收到首个流式分片时，从「连接中」动画切换到结果区实时追加文本。
         private void EnsureStreamingVisible()
         {
             if (_state != PopupState.Loading) return;
@@ -717,6 +729,7 @@ namespace Zhongyi
             Invalidate();
         }
 
+        // 结果区展示文本：译文与解释之间用【解释】分隔，供用户自行选中复制解释。
         private string BuildResultDisplayText()
         {
             if (string.IsNullOrEmpty(_explanation)) return _translation;
@@ -724,6 +737,7 @@ namespace Zhongyi
             return _translation + "\n\n" + ExplanationHeading + "\n" + _explanation;
         }
 
+        // 译文/解释两个回调分别把增量追加到结果区；仅在 cts 仍是当前请求时更新界面。
         private async Task RunTranslationAsync(DeepSeekClient client, CancellationTokenSource cts, string source, string target,
             TranslationCacheKey cacheKey, string originalText)
         {
@@ -740,6 +754,7 @@ namespace Zhongyi
                             UpdateScrollOverlay();
                         }
                     },
+                    // 解释首次到达时补上【解释】标题，并把状态栏切换为「正在生成解释…」。
                     delegate(string delta)
                     {
                         if (!ReferenceEquals(cts, _cts)) return;
@@ -826,6 +841,7 @@ namespace Zhongyi
             }
         }
 
+        // 把成功结果写入界面并按来源（实时/缓存/上次记录）和 token 用量更新状态栏。
         private void ApplyTranslationResult(TranslationResult result, bool fromCache, bool fromHistory = false)
         {
             _state = PopupState.Done;
@@ -895,7 +911,7 @@ namespace Zhongyi
             _presenting = false;
         }
 
-        /// <summary>Hide and cancel any in-flight request, keeping the window ready for reuse.</summary>
+        /// <summary>隐藏并取消进行中的请求，但保留窗口对象以便下次复用。</summary>
         public void Dismiss()
         {
             HidePopup();
@@ -953,6 +969,7 @@ namespace Zhongyi
             PresentManual(_settings, true);
         }
 
+        // 主动重新翻译：绕过缓存；若原文相对采集上下文时已变化，则丢弃旧上下文。
         private void TranslateFromInput()
         {
             if (_state == PopupState.Loading || _state == PopupState.Streaming) return;
@@ -1044,8 +1061,8 @@ namespace Zhongyi
         private void SourceBoxTextChanged(object sender, EventArgs e)
         {
             if (_suppressSourceEvents) return;
-            // Copy text is derived from the current input on demand. Do not cache it here:
-            // clearing an edit and undoing back to the base text must make it available again.
+            // 复制原文按需从当前输入推导，不在此缓存：
+            // 改动后撤销回原始文本时，仍应能取回完整的 _baseCopyText。
             UpdateSourcePlaceholder();
             UpdateActionButtons();
             UpdateSourceScrollOverlay();
@@ -1095,6 +1112,7 @@ namespace Zhongyi
             CopySource();
         }
 
+        // 只复制译文正文（不含【解释】），并通知托盘忽略这次自写剪贴板。
         private void CopyTranslation()
         {
             if (_state != PopupState.Done || string.IsNullOrEmpty(_translation)) return;
@@ -1109,6 +1127,7 @@ namespace Zhongyi
             _copyFeedbackTimer.Start();
         }
 
+        // 复制完整原文，不受 4,000 字翻译输入上限影响。
         private void CopySource()
         {
             string copyText = CurrentSourceCopyText();
@@ -1254,7 +1273,7 @@ namespace Zhongyi
 
         private int SourceHeaderHeight()
         {
-            // The caption and the small copy button share one header row inside the source card.
+            // 原文卡片内的「原文」标题与复制小按钮共用同一行高度。
             return Math.Max(_captionFont.Height, Dpi.S(SourceCopyButtonLogical));
         }
 
@@ -1312,6 +1331,7 @@ namespace Zhongyi
             return height;
         }
 
+        // 通过临时撑高结果框并测量末尾字符坐标，算出贴合译文+解释内容的自适应高度。
         private int MeasureDoneHeight(int width)
         {
             if (!_resultBox.IsHandleCreated)
@@ -1333,6 +1353,7 @@ namespace Zhongyi
             return height;
         }
 
+        // 按当前状态、是否自定义尺寸以及屏幕工作区，统一计算并应用所有子控件的位置与大小。
         private void ApplyLayout(int desiredResultHeight)
         {
             Rectangle workingArea = GetLayoutWorkingArea();
@@ -1480,6 +1501,7 @@ namespace Zhongyi
             UpdateOverlayScroll(_sourceScrollOverlay, _sourceBox, _sourceBox.Bounds);
         }
 
+        // 仅在原生滚动条实际溢出自绘滚动条覆盖层，位置对齐系统滚动条宽度。
         private void UpdateOverlayScroll(ScrollOverlay overlay, RichTextBox target, Rectangle rect)
         {
             if (overlay == null || target == null) return;
@@ -1526,6 +1548,7 @@ namespace Zhongyi
             return Screen.FromPoint(Cursor.Position).WorkingArea;
         }
 
+        // 在光标右下方就近弹出，空间不足时翻到左/上方，并夹紧到显示器工作区内。
         private void PositionNearCursor()
         {
             if (!IsHandleCreated) return;
@@ -1581,6 +1604,7 @@ namespace Zhongyi
             return value;
         }
 
+        // 四角优先于四边判定，角区域比边区域更宽以便抓取。
         private ResizeEdges HitTestResize(Point point)
         {
             int w = ClientSize.Width;
@@ -1734,6 +1758,7 @@ namespace Zhongyi
             Diag.Info("Popup size reset to auto");
         }
 
+        // 默认不激活窗口，避免打断用户当前输入；仅手动输入等场景主动激活。
         protected override bool ShowWithoutActivation
         {
             get { return !_activateOnShow; }
@@ -1746,6 +1771,7 @@ namespace Zhongyi
             else UninstallMouseHook();
         }
 
+        // 失焦且未固定时自动收起；显示后 300ms 内忽略失焦，规避刚弹出时的激活抖动。
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
@@ -1831,6 +1857,7 @@ namespace Zhongyi
             base.WndProc(ref m);
         }
 
+        // Esc 关闭，Ctrl+Enter 重新翻译，Ctrl+C 在未选中文本时复制完整译文。
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == Keys.Escape)
@@ -2091,6 +2118,7 @@ namespace Zhongyi
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
 
+        // 安装全局低级鼠标钩子（WH_MOUSE_LL），检测浮窗之外的点击。
         private void InstallMouseHook()
         {
             if (_mouseHook != IntPtr.Zero) return;
@@ -2117,6 +2145,7 @@ namespace Zhongyi
             _mouseHook = IntPtr.Zero;
         }
 
+        // 不在固定/缩放/退出状态时，若点击落在浮窗矩形之外则投递 WM_APP_OUTSIDE_CLICK。
         private IntPtr MouseHookProc(int nCode, IntPtr wParam, IntPtr lParam)
         {
             try

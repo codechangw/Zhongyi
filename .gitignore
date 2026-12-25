@@ -10,3 +10,6 @@ tests/
 *.tmp
 
 # Keep the portable release binary in dist/Zhongyi.exe.
+
+
+.workbuddy/

@@ -1,3 +1,4 @@
+// 设置持久化（DPAPI 加密 API Key）、诊断日志以及目标语言选项。
 using System;
 using System.IO;
 using System.Security.Cryptography;
@@ -7,19 +8,26 @@ using System.Web.Script.Serialization;
 
 namespace Zhongyi
 {
+    /// <summary>运行时设置快照。修改前先 Clone，校验通过后再整体替换，避免半应用状态。</summary>
     internal sealed class AppSettings
     {
         public string ApiKey = string.Empty;
         public string BaseUrl = "https://api.deepseek.com";
         public string Model = "deepseek-flash";
         public string Target = "auto";
+        // 连按两次触发：TriggerHotkey 为 Ctrl+C 时走剪贴板复制检测（不占用复制键），
+        // 其他组合键则由 RegisterHotKey 独占，需按两次 WM_HOTKEY 才触发。
         public bool DoubleCopy = true;
         public string TriggerHotkey = "Ctrl+C";
+        // 关闭后新内容在原位置刷新；固定窗口时始终不跟随光标。
         public bool FollowSelection = true;
+        // 是否在一次流式请求中同时返回译文与简体中文解释。
         public bool ExplainSelection = true;
+        // 全局单次触发快捷键，空字符串表示未设置。
         public string Hotkey = string.Empty;
         public bool AutoStart = false;
         public string Theme = "system";
+        // 用户手动调整过的浮窗尺寸（逻辑像素）；0 表示自动适配内容。
         public int PopupWidth = 0;
         public int PopupHeight = 0;
 
@@ -47,6 +55,7 @@ namespace Zhongyi
             return copy;
         }
 
+        /// <summary>把来自文件或界面的值收敛为合法范围，并统一快捷键与主题的标准写法。</summary>
         public void Normalize()
         {
             if (ApiKey == null) ApiKey = string.Empty;
@@ -74,9 +83,11 @@ namespace Zhongyi
         }
     }
 
+    /// <summary>落盘 JSON 的数据结构。新增开关使用可空布尔，保证旧版本配置缺省时沿用默认值。</summary>
     internal sealed class SettingsDto
     {
         public int Version { get; set; }
+        // DPAPI 加密后的 Base64 文本，明文 API Key 永不写入磁盘。
         public string ApiKeyProtected { get; set; }
         public string BaseUrl { get; set; }
         public string Model { get; set; }
@@ -92,12 +103,16 @@ namespace Zhongyi
         public int? PopupHeight { get; set; }
     }
 
+    /// <summary>管理 settings.json 与诊断日志所在的本地数据目录，以及 API Key 的 DPAPI 加解密。</summary>
     internal static class SettingsStore
     {
+        // DPAPI 的附加熵，用于区分本程序的数据（并非加密密钥；保护依赖当前 Windows 用户凭据）。
         private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Zhongyi.ApiKey.v1");
+        // 串行化配置文件的读写与替换，避免并发保存相互踩踏。
         private static readonly object FileLock = new object();
         private static string _dataDir;
 
+        // 允许用 ZHONGYI_DATA_DIR 覆盖数据目录，方便测试或多配置隔离；默认在 LocalAppData\Zhongyi。
         public static string DataDir
         {
             get
@@ -128,6 +143,7 @@ namespace Zhongyi
         public static string SettingsPath { get { return Path.Combine(DataDir, "settings.json"); } }
         public static string LogPath { get { return Path.Combine(DataDir, "zhongyi.log"); } }
 
+        /// <summary>读取配置；文件损坏或解密失败时回退到默认值，不阻断启动。</summary>
         public static AppSettings Load()
         {
             AppSettings settings = AppSettings.CreateDefault();
@@ -154,6 +170,7 @@ namespace Zhongyi
                         }
                         if (!string.IsNullOrEmpty(dto.BaseUrl)) settings.BaseUrl = dto.BaseUrl;
                         if (!string.IsNullOrEmpty(dto.Model)) settings.Model = dto.Model;
+                        // 旧配置里的 deepseek-chat 已不再作为默认模型，加载时自动迁移到 deepseek-flash。
                         if (dto.Version < 2 && string.Equals(settings.Model, "deepseek-chat", StringComparison.OrdinalIgnoreCase))
                         {
                             settings.Model = "deepseek-flash";
@@ -176,7 +193,7 @@ namespace Zhongyi
                 Diag.Error("Unable to load settings: " + ex.Message);
             }
 
-            // A convenient, deliberately optional escape hatch for development and automation.
+            // 开发/自动化用的可选覆盖项：设置环境变量后优先于文件里保存的 API Key。
             try
             {
                 string envKey = Environment.GetEnvironmentVariable("ZHONGYI_API_KEY");
@@ -190,6 +207,7 @@ namespace Zhongyi
             return settings;
         }
 
+        /// <summary>先写同目录临时文件再原子替换，避免进程中断留下半截 settings.json。</summary>
         public static void Save(AppSettings settings)
         {
             settings.Normalize();
@@ -242,8 +260,13 @@ namespace Zhongyi
         }
     }
 
+    /// <summary>
+    /// 只记录时间、线程号、级别与元数据，不记录选中文本、译文、上下文或 API Key。
+    /// 由 ZHONGYI_DEBUG=1 / ZHONGYI_TRACE=1 开启更详细的调试输出，日志写失败绝不影响主流程。
+    /// </summary>
     internal static class Diag
     {
+        // 单个日志文件上限，超出后转存为 .old（共保留两份）。
         public const long MaxLogBytes = 512 * 1024;
         private static readonly object LogLock = new object();
         private static readonly Encoding LogEncoding = new UTF8Encoding(false);
@@ -315,6 +338,7 @@ namespace Zhongyi
             Write("WARN", (string.IsNullOrEmpty(context) ? "Warning" : context) + ": " + detail);
         }
 
+        // 日志写失败时做有限次退避重试，应对杀软/同步盘短暂占用文件。
         private static void Write(string level, string message)
         {
             try
@@ -361,7 +385,7 @@ namespace Zhongyi
             }
             catch
             {
-                // Diagnostics must never take the application down.
+                // 诊断设施绝不能把主程序带崩。
             }
         }
 
@@ -403,8 +427,10 @@ namespace Zhongyi
         public string Prompt;
     }
 
+    /// <summary>支持的目标语言列表；Code 用于配置与缓存键，Prompt 用于拼接提示词。</summary>
     internal static class Languages
     {
+        // auto 表示按源文语种自动决定方向：主要是中文则译英，否则译简体中文。
         public static readonly LanguageOption[] All = new LanguageOption[]
         {
             Make("auto", "智能", "智能中↔英", "If the source text is mainly in Chinese, translate it into English; otherwise, translate it into Simplified Chinese."),

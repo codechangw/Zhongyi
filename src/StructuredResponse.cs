@@ -1,12 +1,12 @@
+// 流式拆分模型按 <translation>...</translation><explanation>...</explanation> 格式返回的两段内容。
 using System;
 using System.Text;
 
 namespace Zhongyi
 {
     /// <summary>
-    /// Splits a model response of the form
-    /// &lt;translation&gt;...&lt;/translation&gt;&lt;explanation&gt;...&lt;/explanation&gt;
-    /// into translation and explanation parts while streaming.
+    /// 在流式输出过程中实时把译文与解释分开回调，避免等整段响应结束才显示。
+    /// 标签匹配不区分大小写，并兼容模型漏写闭合标签、改用 Markdown 代码块等异常格式。
     /// </summary>
     internal sealed class SectionStreamParser
     {
@@ -15,6 +15,7 @@ namespace Zhongyi
         private const string ExplanationOpen = "<explanation>";
         private const string ExplanationClose = "</explanation>";
 
+        // 积累全部原始输出；每次 Feed 都在此基础上重新定位标签，简单且不怕跨 chunk 截断。
         private readonly StringBuilder _raw = new StringBuilder();
         private readonly Action<string> _onTranslation;
         private readonly Action<string> _onExplanation;
@@ -22,6 +23,7 @@ namespace Zhongyi
         private bool _explanationOpenSeen;
         private int _translationStart = -1;
         private int _translationEnd = -1;
+        // _translationEmit / _explanationEmit 记录已回调给界面的位置，保证只增量输出新内容。
         private int _translationEmit = -1;
         private int _explanationStart = -1;
         private int _explanationEnd = -1;
@@ -38,12 +40,14 @@ namespace Zhongyi
             Explanation = string.Empty;
         }
 
+        /// <summary>追加一个流式分片并立即推送可确定的增量文本。</summary>
         public void Feed(string chunk)
         {
             if (!string.IsNullOrEmpty(chunk)) _raw.Append(chunk);
             Emit(false);
         }
 
+        /// <summary>流结束后做最后一次推送，并重新提取完整译文与解释（含标签缺失时的兜底）。</summary>
         public void Complete()
         {
             Emit(true);
@@ -79,6 +83,8 @@ namespace Zhongyi
                     }
                 }
 
+                // 尚未看到闭合标签时，扣掉末尾可能是标签前缀的字符（例如 "</transl"），
+                // 防止标签碎片被当成译文先显示出来。
                 int emitEnd;
                 if (_translationEnd >= 0) emitEnd = _translationEnd;
                 else if (final) emitEnd = raw.Length;
@@ -114,6 +120,7 @@ namespace Zhongyi
             }
         }
 
+        // 只推送 [emitPosition, end) 这一段新增内容；首次推送时跳过开头空白。
         private static void EmitSection(string raw, int start, int end, ref int emitPosition, Action<string> callback)
         {
             if (end <= start) return;
@@ -130,6 +137,7 @@ namespace Zhongyi
             if (callback != null) callback(delta);
         }
 
+        // 用最终完整文本重新确定两段边界；模型完全没输出标签时，整段原文作为译文兜底。
         private void ExtractFinal()
         {
             string raw = _raw.ToString();
@@ -189,6 +197,7 @@ namespace Zhongyi
             }
         }
 
+        // 去掉模型偶尔包裹在正文外的 Markdown 代码围栏。
         private static string CleanFallback(string value)
         {
             string text = (value ?? string.Empty).Trim();
@@ -205,6 +214,7 @@ namespace Zhongyi
             return text.Trim();
         }
 
+        // 返回文本末尾与任一标签前缀重合的最大长度，用于延迟发出可能被截断的标签字符。
         private static int PartialTagSuffix(string text, string firstTag, string secondTag)
         {
             int result = 0;
@@ -213,6 +223,7 @@ namespace Zhongyi
             return result;
         }
 
+        // 从最长前缀往下试，命中即返回，避免把 "</transl" 这类半截标签提前显示。
         private static int PartialSuffix(string text, string tag)
         {
             int max = Math.Min(tag.Length - 1, text.Length);

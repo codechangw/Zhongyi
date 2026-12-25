@@ -1,3 +1,4 @@
+// 程序集元信息；版本号需与 Ui.Version 保持一致，诊断报告会同时输出两者以核对实际运行版本。
 using System.Reflection;
 using System.Runtime.InteropServices;
 

@@ -1,3 +1,4 @@
+// UIA 上下文采集的跨进程协议：主进程启动隐藏子进程，通过临时 .req/.res 文件传递选中文本与上下文。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,8 +12,8 @@ using System.Threading.Tasks;
 namespace Zhongyi
 {
     /// <summary>
-    /// A single UIA context capture running in a child process. Treating UIA as untrusted
-    /// native code keeps a provider crash or hang from terminating the tray application.
+    /// 一次运行在子进程中的 UIA 上下文采集任务。把 UIA 当作不可信原生代码隔离，
+    /// 提供程序崩溃或卡死时只需强杀子进程，托盘主进程不受影响。
     /// </summary>
     internal sealed class UiaCaptureJob
     {
@@ -46,6 +47,7 @@ namespace Zhongyi
             }
         }
 
+        // 启动同 exe 的隐藏子进程，通过环境变量传递请求/结果文件路径和期望的前台窗口句柄。
         public static UiaCaptureJob Start(string selectedText, IntPtr expectedForeground)
         {
             string tempDir = Path.Combine(Path.GetTempPath(), "Zhongyi");
@@ -90,6 +92,7 @@ namespace Zhongyi
             return job;
         }
 
+        // 超时或取消时强杀子进程；用原子标志保证只执行一次。
         public void Kill(bool timedOut)
         {
             if (timedOut) Interlocked.Exchange(ref _timedOut, 1);
@@ -129,6 +132,7 @@ namespace Zhongyi
             {
                 Diag.WarnException("UIA helper wait failed", ex);
             }
+            // 无论成功、失败还是被杀，都要注销活动任务并清理临时 .req/.res 文件。
             finally
             {
                 _watch.Stop();
@@ -157,6 +161,7 @@ namespace Zhongyi
         }
     }
 
+    /// <summary>管理 UIA 子进程生命周期，并定义请求/结果文件的交换格式。</summary>
     internal static class UiaWorkerProcess
     {
         public const string WorkerArgument = "--uia-worker";
@@ -201,7 +206,7 @@ namespace Zhongyi
             }
         }
 
-        /// <summary>Removes request/result files left behind if a previous run or helper was terminated abruptly.</summary>
+        /// <summary>清理上次运行或子进程被强杀后残留的 uia-*.req / uia-*.res 临时文件。</summary>
         public static void CleanupOrphanedArtifacts()
         {
             try
@@ -234,12 +239,13 @@ namespace Zhongyi
             }
         }
 
-        /// <summary>Entry point for the hidden helper process. Runs on the [STAThread] main thread.</summary>
+        /// <summary>隐藏子进程的入口，运行在 [STAThread] 主线程上。</summary>
         public static int RunWorker()
         {
             try
             {
-                SetErrorMode(0x0001 | 0x0002 | 0x8000); // no OS crash dialog; WER can still record the event
+                // 关闭系统错误弹窗，但保留 Windows 错误报告（WER）记录崩溃事件。
+                SetErrorMode(0x0001 | 0x0002 | 0x8000);
             }
             catch
             {
@@ -257,6 +263,7 @@ namespace Zhongyi
             {
                 Diag.Info("UIA helper process: begin pid=" + Process.GetCurrentProcess().Id.ToString());
                 string selectedText = File.ReadAllText(requestPath, Encoding.UTF8);
+                // 采集前/后都校验前台窗口，用户切走应用时立即放弃上下文，避免读到别的窗口内容。
                 IntPtr expectedForeground = ReadForegroundHandle();
                 if (expectedForeground != IntPtr.Zero && Native.GetForegroundWindow() != expectedForeground)
                 {
@@ -307,6 +314,7 @@ namespace Zhongyi
             return new IntPtr(value);
         }
 
+        // 结果文件用逐行 key=value 表达；上下文文本经 Base64 编码，避免换行符破坏格式。
         internal static void WriteResult(string path, UiaSelectionResult result)
         {
             bool completed = result != null && result.Completed;

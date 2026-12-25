@@ -1,3 +1,4 @@
+// 主题配色、DPI 缩放、字体缓存、圆角与无边框窗体基类，全程序界面统一走这套绘制约定。
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -10,7 +11,7 @@ using Microsoft.Win32;
 
 namespace Zhongyi
 {
-    /// <summary>A small, explicit colour system shared by every window.</summary>
+    /// <summary>所有窗口共用的一套显式配色，分浅色与深色两张色板。</summary>
     internal sealed class Palette
     {
         public bool IsDark;
@@ -96,6 +97,7 @@ namespace Zhongyi
         }
     }
 
+    /// <summary>根据「跟随系统 / 浅色 / 深色」解析出当前生效的色板。</summary>
     internal static class Themes
     {
         public static readonly Palette Light = Palette.CreateLight();
@@ -132,14 +134,16 @@ namespace Zhongyi
             }
             catch
             {
-                // A missing or inaccessible theme key simply means "use light".
+                // 注册表项缺失或不可访问时按浅色处理。
             }
             return false;
         }
     }
 
+    /// <summary>把设计时的逻辑像素换算成当前屏幕 DPI 下的物理像素。</summary>
     internal static class Dpi
     {
+        // 以 96 DPI 为基准（100% 缩放），只在合理范围内采信系统 DPI。
         public static float Factor = 1f;
 
         public static void Init()
@@ -169,7 +173,7 @@ namespace Zhongyi
         }
     }
 
-    /// <summary>Fonts and UI constants. Fonts use pixel units so every DPI is handled by Dpi.SF.</summary>
+    /// <summary>字体与版本常量。字号统一用逻辑像素，由 Dpi.SF 按 DPI 缩放并缓存 Font 实例。</summary>
     internal static class Ui
     {
         public static string UiFamily = "Microsoft YaHei UI";
@@ -206,6 +210,7 @@ namespace Zhongyi
             SansFamily = Pick(families, new string[] { "Segoe UI Variable Text", "Segoe UI", "Arial" }, "Arial");
             IconFamily = Pick(families, new string[] { "Segoe Fluent Icons", "Segoe MDL2 Assets", "Segoe UI Symbol" }, "Segoe UI Symbol");
             MonoFamily = Pick(families, new string[] { "Cascadia Mono", "Consolas", "Courier New" }, "Courier New");
+            // 按候选优先级挑选系统实际安装的字体，避免缺字体时 WinForms 回退到难看的默认字体。
             _initialized = true;
         }
 
@@ -247,6 +252,7 @@ namespace Zhongyi
         public static Font Mono(float logicalPx) { return Get(MonoFamily, logicalPx, FontStyle.Regular); }
     }
 
+    /// <summary>圆角路径、渐变填充、颜色混合与文本测量等 GDI+ 绘制工具。</summary>
     internal static class Drawing
     {
         public const TextFormatFlags SingleLine = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
@@ -332,7 +338,7 @@ namespace Zhongyi
         }
     }
 
-    /// <summary>Window chrome helpers (rounded corners, dark titlebar, dragging).</summary>
+    /// <summary>窗口外观辅助：深色标题栏、圆角（Win11 用 DWM，旧系统用 Region）与标题栏拖动。</summary>
     internal static class Chrome
     {
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
@@ -356,7 +362,7 @@ namespace Zhongyi
             get { return Environment.OSVersion.Version.Build >= 22000; }
         }
 
-        /// <summary>Call after the handle exists and after form size changes.</summary>
+        /// <summary>在句柄创建后以及窗体尺寸变化后调用，同步深色标题栏与圆角。</summary>
         public static void Apply(Form form, Palette palette, int radiusLogical)
         {
             if (form == null || !form.IsHandleCreated) return;
@@ -417,7 +423,7 @@ namespace Zhongyi
         }
     }
 
-    /// <summary>Base for the borderless, custom-drawn windows.</summary>
+    /// <summary>无边框自绘窗口基类：统一关闭自动缩放、开启双缓冲并应用圆角/投影。</summary>
     internal class ChromeForm : Form
     {
         protected Palette Palette;
@@ -442,6 +448,7 @@ namespace Zhongyi
             {
                 CreateParams cp = base.CreateParams;
                 cp.ClassStyle |= Chrome.DropShadowStyle;
+                // 工具窗口不出现在任务栏和 Alt+Tab 列表中（浮窗用）。
                 if (_toolWindow) cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW
                 return cp;
             }

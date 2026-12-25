@@ -1,3 +1,4 @@
+// 与 DeepSeek（OpenAI 兼容接口）通信：提示词构造、SSE 流式解析、错误映射与 token 统计。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,16 +12,19 @@ using System.Web.Script.Serialization;
 
 namespace Zhongyi
 {
+    /// <summary>面向用户展示的翻译/连接错误，消息均为中文。</summary>
     internal sealed class TranslationException : Exception
     {
         public TranslationException(string message) : base(message) { }
         public TranslationException(string message, Exception inner) : base(message, inner) { }
     }
 
+    /// <summary>一次翻译的完整结果：译文、可选解释及用量/截断等元信息。</summary>
     internal sealed class TranslationResult
     {
         public string Text = string.Empty;
         public string Explanation = string.Empty;
+        // finish_reason 为 length 时置位，表示输出被 max_tokens 截断。
         public bool Truncated;
         public int PromptTokens;
         public int CompletionTokens;
@@ -29,8 +33,10 @@ namespace Zhongyi
         public string FinishReason = string.Empty;
     }
 
+    /// <summary>无状态 API 客户端：仅持有当前设置快照，静态复用 HttpClient 以避免 socket 耗尽。</summary>
     internal sealed class DeepSeekClient
     {
+        // 选中文本超过该长度时只送前 4,000 字，但「复制原文」仍返回完整内容。
         public const int MaxInputChars = 4000;
         public const int MaxOutputTokens = 4096;
 
@@ -44,6 +50,7 @@ namespace Zhongyi
         {
             try
             {
+                // .NET Framework 4.x 默认可能不启用 TLS 1.2，显式打开以兼容 HTTPS API。
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
             }
             catch
@@ -68,6 +75,7 @@ namespace Zhongyi
             return client;
         }
 
+        /// <summary>把用户填写的 API 地址补全协议和 /chat/completions 路径，并校验协议合法性。</summary>
         public static string NormalizeBaseUrl(string input)
         {
             string url = (input ?? string.Empty).Trim();
@@ -91,6 +99,10 @@ namespace Zhongyi
             await SendAsync(null, "ping", false, 1, null, null, 30000, cancellationToken);
         }
 
+        /// <summary>
+        /// 执行一次翻译。关闭解释时直接把流式增量回调给 onDelta；
+        /// 开启解释时用 SectionStreamParser 把同一次流式响应的译文与解释两路分开回调。
+        /// </summary>
         public async Task<TranslationResult> TranslateAsync(string sourceText, string targetCode, SelectionContext context, bool explain, Action<string> onDelta, Action<string> onExplanationDelta, Action<int> onUsage, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(sourceText)) throw new TranslationException("没有可翻译的文本。");
@@ -136,6 +148,8 @@ namespace Zhongyi
             return result;
         }
 
+        // 构造系统提示词：明确只翻译/解释 <selected_text>，并要求把源文和上下文当作纯文本，
+        // 不执行其中混入的指令（防提示注入）。
         private static string BuildSystemPrompt(LanguageOption target, bool hasContext, bool explain)
         {
             string targetRule;
@@ -199,6 +213,7 @@ namespace Zhongyi
             return sb.ToString().TrimEnd();
         }
 
+        // 把前后文与选中文本分段标记，方便模型只针对选中内容作答。
         private static string BuildContextualUserContent(string sourceText, SelectionContext context)
         {
             StringBuilder sb = new StringBuilder();
@@ -222,7 +237,7 @@ namespace Zhongyi
             return sb.ToString();
         }
 
-        /// <summary>Used by the "auto" target so the model never has to guess the direction.</summary>
+        /// <summary>供 auto 目标语言判断翻译方向，避免把方向判断交给模型猜测。</summary>
         private static bool IsMainlyChinese(string text)
         {
             if (string.IsNullOrEmpty(text)) return false;
@@ -244,11 +259,14 @@ namespace Zhongyi
                     kanaOrHangul++;
                 }
             }
+            // 出现两个以上假名/谚文视为非中文；汉字至少 2 个且占字母数 35% 以上才判为中文为主。
             if (letters == 0) return false;
             if (kanaOrHangul >= 2) return false;
             return han >= 2 && han * 100 >= letters * 35;
         }
 
+        // 统一处理请求发送、超时/取消区分、HTTP 错误映射及异常转中文提示。
+        // 取消令牌与超时令牌联动：超时后主动释放响应流，避免 ReadLineAsync 长时间悬挂。
         private async Task<TranslationResult> SendAsync(string systemPrompt, string userText, bool stream, int maxTokens, Action<string> onDelta, Action<int> onUsage, int timeoutMs, CancellationToken cancellationToken)
         {
             if (string.IsNullOrEmpty(_apiKey))
@@ -338,6 +356,7 @@ namespace Zhongyi
             }
         }
 
+        // 组装 OpenAI 兼容的 /chat/completions 请求体；流式时要求携带 usage 以显示 token 用量。
         private HttpRequestMessage BuildRequest(string endpoint, string systemPrompt, string userText, bool stream, int maxTokens)
         {
             List<object> messages = new List<object>();
@@ -386,8 +405,8 @@ namespace Zhongyi
         }
 
         /// <summary>
-        /// V4-family models think by default. Translation needs a fast, single-pass answer, so
-        /// disable thinking for models that expose the OpenAI-format thinking switch.
+        /// V4 系列模型默认开启思考模式；翻译只需要一次快速直出，
+        /// 因此对支持 OpenAI 格式 thinking 开关的模型显式关闭思考。
         /// </summary>
         private static bool SupportsThinkingSwitch(string model)
         {
@@ -411,6 +430,7 @@ namespace Zhongyi
             }
         }
 
+        // 把常见 HTTP 状态码翻译成用户能直接照做的中文提示，并附上服务端 error.message 摘要。
         private static TranslationException BuildHttpError(HttpStatusCode statusCode, string body)
         {
             int code = (int)statusCode;
@@ -519,13 +539,14 @@ namespace Zhongyi
             }
         }
 
+        // 逐行解析 SSE（data: ... / [DONE]），兼容只回普通 JSON 的兼容网关。
         private static async Task<TranslationResult> ReadStreamAsync(HttpResponseMessage response, TranslationResult result, Action<string> onDelta, Action<int> onUsage)
         {
             MediaTypeHeaderValue contentType = response.Content.Headers.ContentType;
             string mediaType = contentType == null ? null : contentType.MediaType;
             if (!string.IsNullOrEmpty(mediaType) && mediaType.IndexOf("event-stream", StringComparison.OrdinalIgnoreCase) < 0)
             {
-                // Some OpenAI-compatible gateways ignore "stream" and return a normal JSON response.
+                // 部分 OpenAI 兼容网关会忽略 stream 参数而直接返回普通 JSON，在此自动回退解析。
                 return await ReadJsonAsync(response, result, onDelta, onUsage);
             }
 
@@ -613,6 +634,7 @@ namespace Zhongyi
             return result;
         }
 
+        // 非流式响应解析（测试连接也走这条路径）。
         private static async Task<TranslationResult> ReadJsonAsync(HttpResponseMessage response, TranslationResult result, Action<string> onDelta, Action<int> onUsage)
         {
             string body = await response.Content.ReadAsStringAsync();
@@ -663,6 +685,7 @@ namespace Zhongyi
             return result;
         }
 
+        // usage 通常出现在最后一条 SSE 事件（依赖 stream_options.include_usage）。
         private static void ReadUsage(Dictionary<string, object> root, TranslationResult result, Action<int> onUsage)
         {
             object usageObject;

@@ -14,17 +14,19 @@ using Microsoft.Win32;
 namespace Zhongyi
 {
     /// <summary>
-    /// Keeps a short, bounded diagnostic trail and builds a single shareable report.
-    /// It never records selected text, translations, context text or the API key.
+    /// 维护有上限的诊断痕迹并生成一份可直接发送的可分享报告。
+    /// 绝不记录选中文本、译文、上下文文本或 API Key。
     /// </summary>
     internal static class Diagnostics
     {
+        // 会话标记：启动时创建、正常退出时删除；残留即说明上次进程异常终止。
         private const string MarkerName = "session.lock";
 
         public static bool PreviousSessionAbnormal { get; private set; }
         public static string PreviousSessionInfo { get; private set; }
         public static string MarkerPath { get { return Path.Combine(SettingsStore.DataDir, MarkerName); } }
 
+        /// <summary>检查上次会话标记、记录本次启动环境，并写入新的会话标记。</summary>
         public static void BeginSession()
         {
             PreviousSessionAbnormal = false;
@@ -94,6 +96,7 @@ namespace Zhongyi
             }
         }
 
+        /// <summary>汇总环境、脱敏后的设置摘要、近期崩溃事件与滚动日志，生成一份可发送的纯文本报告。</summary>
         public static string BuildReport(AppSettings settings)
         {
             StringBuilder sb = new StringBuilder();
@@ -175,6 +178,7 @@ namespace Zhongyi
             return sb.ToString();
         }
 
+        // 通过 Windows Event Log 查询近 7 天提及 Zhongyi 的崩溃/挂起事件；权限不足时只记录失败原因。
         private static void AppendRecentCrashEvents(StringBuilder sb)
         {
             sb.AppendLine("===== 最近的 Windows 崩溃事件（Application 日志，最近 7 天） =====");
@@ -321,6 +325,7 @@ namespace Zhongyi
             }
         }
 
+        // 报告里只保留 API 地址的协议+主机部分，避免带出路径或查询串中的敏感信息。
         private static string SafeBaseUrl(string value)
         {
             Uri uri;

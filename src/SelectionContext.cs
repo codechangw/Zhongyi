@@ -1,3 +1,5 @@
+// 选中文本的前后文采集：优先通过独立进程里的 UI Automation 读取，
+// 对不支持 UIA 的编辑器（如 WPS）再回退为短时的键盘选区+剪贴板采样。
 using System;
 using System.Text;
 using System.Threading;
@@ -8,7 +10,7 @@ using System.Windows.Forms;
 
 namespace Zhongyi
 {
-    /// <summary>A small window of text around the current selection. Truncated with ellipses.</summary>
+    /// <summary>当前选区前后的一小段上下文文本，超长时以省略号截断。</summary>
     internal sealed class SelectionContext
     {
         public string Before = string.Empty;
@@ -30,6 +32,7 @@ namespace Zhongyi
             return context;
         }
 
+        // 归一化空白（折叠连续空格、压缩多余空行），并把超长文本从靠近选区的一端保留。
         private static string Clean(string raw, bool keepEnd, int maxChars)
         {
             if (string.IsNullOrEmpty(raw)) return string.Empty;
@@ -83,8 +86,10 @@ namespace Zhongyi
 
     internal static class SelectionContextProvider
     {
+        // 只有较短的选区才值得扩展上下文，避免把整段正文发出去。
         public const int MaxSelectionCharsForContext = 160;
         public const int MaxContextCharsPerSide = 240;
+        // 键盘回退时向左右各扩展的词步数与 UIA 子进程超时。
         public const int KeyboardWordSteps = 28;
         public const int UiaTimeoutMs = 1500;
 
@@ -107,7 +112,7 @@ namespace Zhongyi
             return true;
         }
 
-        /// <summary>Runs on a background STA thread. Walks from the focused element up to a TextPattern.</summary>
+        /// <summary>在后台 STA 线程执行：从当前焦点元素向上最多查 9 层，寻找 TextPattern 并比对选区。</summary>
         public static UiaSelectionResult TryUia(string selectedText)
         {
             UiaSelectionResult result = new UiaSelectionResult();
@@ -119,6 +124,7 @@ namespace Zhongyi
                 int depth = 0;
                 while (element != null && depth < 9)
                 {
+                    // 密码控件一律跳过，绝不尝试读取其上下文。
                     bool isPassword = false;
                     try { isPassword = element.Current.IsPassword; } catch { }
                     if (isPassword)
@@ -221,7 +227,7 @@ namespace Zhongyi
             string b = NormalizeForCompare(actual);
             if (a.Length == 0 || b.Length == 0) return false;
             if (string.Equals(a, b, StringComparison.Ordinal)) return true;
-            // Some providers add line-break or zero-width padding around the copied selection.
+            // 部分 UIA 提供程序会在选区两侧补换行或零宽字符，允许不超过 8 个字符的包含关系。
             if (a.Length > b.Length && a.Length - b.Length <= 8 && a.IndexOf(b, StringComparison.Ordinal) >= 0) return true;
             if (b.Length > a.Length && b.Length - a.Length <= 8 && b.IndexOf(a, StringComparison.Ordinal) >= 0) return true;
             return false;
@@ -254,9 +260,8 @@ namespace Zhongyi
         }
 
         /// <summary>
-        /// Only used for apps without a UIA text provider (for example WPS Writer). Briefly selects
-        /// a few words before and after the current selection, copies them, and restores the original
-        /// selection and clipboard. All calls happen on the UI thread.
+        /// 仅用于没有 UIA 文本提供程序的软件（如 WPS 文字）：临时向左右扩展选区并复制，
+        /// 完成后恢复原选区与剪贴板。所有按键操作都在 UI 线程上执行，全程校验前台窗口未切换。
         /// </summary>
         public static async Task<SelectionContext> CaptureKeyboardAsync(string selectedText, IntPtr expectedForeground)
         {
@@ -266,7 +271,9 @@ namespace Zhongyi
             if (Native.GetForegroundWindow() != expectedForeground) return null;
 
             IDataObject backup = ClipboardHelper.CloneClipboardData();
-            int stage = 0; // 1: left context selected, 2: original selection restored, 3: right context selected
+            // 记录当前选区状态，供 finally 按状态把选区还原到原始位置：
+            // 1=已选中左侧上下文，2=已还原原始选区，3=已选中右侧上下文。
+            int stage = 0;
             bool leftHadSelection = false;
             try
             {

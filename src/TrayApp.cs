@@ -1,3 +1,4 @@
+// 托盘主控制器：系统消息入口、触发机制、上下文采集编排、设置应用与生命周期管理。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -13,13 +14,16 @@ namespace Zhongyi
 {
     internal sealed class TrayApp : ApplicationContext
     {
+        // 全局单次触发与连按两次触发分别注册为两个 SysHotKey ID。
         private const int HotkeyId = 0x5A59;
         private const int DoubleTriggerHotkeyId = 0x5A5A;
+        // 连按判定的时间窗：过短视为按键抖动，过长视为两次独立操作。
         private const double DoublePressMinMs = 80;
         private const double DoublePressMaxMs = 1000;
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "Zhongyi";
 
+        // 隐藏的 STATIC 消息窗口：接收剪贴板变更、全局热键及应用自定义消息，无需可见窗体。
         private sealed class MessageWindow : NativeWindow, IDisposable
         {
             private readonly TrayApp _app;
@@ -122,6 +126,7 @@ namespace Zhongyi
         private readonly bool _ownsIcon;
         private readonly Timer _trayClickTimer;
 
+        // 当前生效的设置与色板；浮窗按需复用，译文缓存贯穿整个进程生命周期。
         private AppSettings _settings;
         private Palette _palette;
         private ContextMenuStrip _menu;
@@ -135,21 +140,27 @@ namespace Zhongyi
         private string _registeredHotkey = string.Empty;
         private bool _triggerHotkeyRegistered;
         private string _registeredTriggerHotkey = string.Empty;
+        // 上次按下连按触发键的时刻，用于 80~1000ms 双击判定。
         private DateTime _lastTriggerHotkeyAt = DateTime.MinValue;
         private bool _exiting;
         private bool _traySingleClickPending;
         private bool _systemEventsHooked;
+        // 剪贴板连续两次相同内容的时间窗用于识别「连按两次 Ctrl+C」。
         private string _lastClipText;
         private DateTime _lastClipAt = DateTime.MinValue;
+        // 程序自己写剪贴板或模拟复制期间的时间窗，避免把自身操作误判为用户触发。
         private DateTime _ignoreClipboardUntil = DateTime.MinValue;
+        // 每次新触发自增，异步流程据此丢弃已过期的旧请求结果。
         private int _selectionRequestId;
         private bool _keyboardContextBusy;
+        // 键盘方式取上下文的风险名单：浏览器/终端/外壳一律不做，避免误改用户选区或触发快捷键。
         private static readonly HashSet<string> BrowsersAndShells = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "msedge", "chrome", "firefox", "brave", "opera", "vivaldi",
             "explorer", "shellexperiencehost", "searchhost", "startmenuexperiencehost",
             "windowsterminal", "wt", "cmd", "powershell", "pwsh", "conhost"
         };
+        // 已知无 UIA 文本提供程序、但允许键盘回退取上下文的编辑器白名单。
         private static readonly HashSet<string> KeyboardContextEditors = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "wps", "kwps", "winword", "wpp", "et", "soffice", "soffice.bin",
@@ -368,8 +379,7 @@ namespace Zhongyi
             menu.BackColor = _palette.Surface;
             menu.ForeColor = _palette.Text;
 
-            // Reopening the popup is intentionally separate from the clipboard action:
-            // the in-memory last record is not tied to whatever happens to be copied now.
+            // 「打开上次翻译」与剪贴板动作刻意分开：内存中的上一条记录与当前剪贴板内容无关。
             ToolStripMenuItem lastRecord = MenuItem("打开上次翻译");
             lastRecord.Click += delegate { ShowLastTranslationClicked(); };
             menu.Opening += delegate
@@ -418,6 +428,7 @@ namespace Zhongyi
             UpdateToggleLabels();
         }
 
+        // 延迟释放旧菜单，避开 WinForms 仍在显示旧 ContextMenuStrip 时直接 Dispose 引发异常。
         private void DisposeMenuLater(ContextMenuStrip menu)
         {
             Timer timer = new Timer();
@@ -509,6 +520,7 @@ namespace Zhongyi
             }
         }
 
+        // 注册全局热键时加 MOD_NOREPEAT，避免长按产生连续触发；错误码 1409 表示已被其他程序占用。
         private bool TryRegisterHotkeyCore(int id, HotkeySpec hotkey, string label, out string error)
         {
             error = null;
@@ -623,7 +635,7 @@ namespace Zhongyi
             }
         }
 
-        /// <summary>Applies a complete settings object. Returns null on success or a user-facing error.</summary>
+        /// <summary>整体应用一份新设置，成功返回 null；任一步失败都会回滚已改的热键和开机启动项。</summary>
         private string ApplySettings(AppSettings next)
         {
             if (next == null) return "无效的设置。";
@@ -932,6 +944,7 @@ namespace Zhongyi
             }
         }
 
+        // 默认触发方式：800ms 内两次复制相同文本即认定连按两次 Ctrl+C，通常不占用复制键。
         private void OnClipboardUpdate()
         {
             try
@@ -1000,6 +1013,7 @@ namespace Zhongyi
             TranslateSelectionViaHotkeyAsync(requestId, true);
         }
 
+        // 自定义触发键模式：由 RegisterHotKey 独占，80~1000ms 内收到两次 WM_HOTKEY 才触发。
         private void OnDoubleTriggerHotkey()
         {
             if (!CanStartSelectionTrigger())
@@ -1057,6 +1071,7 @@ namespace Zhongyi
             }
         }
 
+        // 先完整备份剪贴板，再模拟 Ctrl+C 取选区，最后无论成败都还原剪贴板并屏蔽自触发。
         private async Task TranslateSelectionViaHotkeyCoreAsync(int requestId, bool activate)
         {
             Stopwatch watch = Stopwatch.StartNew();
@@ -1166,6 +1181,7 @@ namespace Zhongyi
             }
         }
 
+        // 编排上下文采集：只对短选区启动 UIA 子进程，超时则强杀；UIA 无结果时按需回退键盘方式。
         private async void ShowSelectionWithContextAsync(string text, bool activate, int requestId)
         {
             string safeText = text ?? string.Empty;
@@ -1322,6 +1338,7 @@ namespace Zhongyi
             }
         }
 
+        // 键盘回退准入：排除浏览器/终端，放行已知编辑器，或 UIA 报告焦点在文本控件内。
         private bool CanUseKeyboardContext(IntPtr foreground, UiaSelectionResult uia)
         {
             if (foreground == IntPtr.Zero || Native.GetForegroundWindow() != foreground) return false;
@@ -1389,6 +1406,7 @@ namespace Zhongyi
             }
         }
 
+        // 延迟 30ms 退出，让托盘菜单的点击事件先返回，避免在菜单回调中销毁自身。
         private void BeginExit()
         {
             if (_exiting) return;

@@ -1,3 +1,4 @@
+// 无第三方依赖的自绘控件集：按钮、复选框、输入框、快捷键录入框与结果滚动条覆盖层。
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -6,6 +7,7 @@ using System.Windows.Forms;
 
 namespace Zhongyi
 {
+    /// <summary>Segoe MDL2 / Fluent Icons 的图标码点，避免依赖外部图片资源。</summary>
     internal static class Glyphs
     {
         public const string Settings = "\uE713";
@@ -39,7 +41,7 @@ namespace Zhongyi
         }
     }
 
-    /// <summary>Owner-drawn Button. It keeps Button's keyboard, click and accessibility semantics.</summary>
+    /// <summary>自绘按钮：保留原生 Button 的键盘、点击与无障碍语义，只替换外观与悬停/按下反馈。</summary>
     internal sealed class ThemeButton : Button
     {
         private Palette _palette;
@@ -180,7 +182,7 @@ namespace Zhongyi
             }
             else if (_kind == ButtonKind.Subtle)
             {
-                // Small, quiet action on a tinted surface (for example the copy button in the source card).
+                // 低调的次级操作按钮（例如原文卡片上的「复制原文」小图标）。
                 if (!Enabled)
                 {
                     fill = _palette.SurfaceAlt;
@@ -232,7 +234,7 @@ namespace Zhongyi
 
             if (fillGradient)
             {
-                // already painted above
+                // 渐变背景已在上方绘制完毕
             }
             else if (fillSolid)
             {
@@ -499,7 +501,7 @@ namespace Zhongyi
         }
     }
 
-    /// <summary>A rounded input field that wraps a borderless TextBox.</summary>
+    /// <summary>圆角输入框：外框自绘，内部嵌一个无边框原生 TextBox 以保留输入法与编辑能力。</summary>
     internal sealed class InputField : Control
     {
         private const int EM_SETCUEBANNER = 0x1501;
@@ -711,6 +713,7 @@ namespace Zhongyi
             UpdateCue();
         }
 
+        // 用 EM_SETCUEBANNER 设置系统占位提示文字，wParam=1 表示即使失焦也保持显示。
         private void UpdateCue()
         {
             if (_box == null || !_box.IsHandleCreated) return;
@@ -718,7 +721,7 @@ namespace Zhongyi
         }
     }
 
-    /// <summary>Captures a keyboard shortcut such as Ctrl+Alt+Q.</summary>
+    /// <summary>快捷键录入框：聚焦后直接截获按键组合，Backspace/Delete 清空。</summary>
     internal sealed class HotkeyField : Control
     {
         private Palette _palette;
@@ -800,6 +803,7 @@ namespace Zhongyi
                 Drawing.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         }
 
+        // 同时结合 keyData 与 Control.ModifierKeys，避免某些组合键被系统菜单吞掉修饰键状态。
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             Keys code = keyData & Keys.KeyCode;
@@ -859,7 +863,7 @@ namespace Zhongyi
         }
     }
 
-    /// <summary>RichTextBox that reports when its scroll position may have changed.</summary>
+    /// <summary>在滚动、按键或文本变化时向上层发通知的 RichTextBox，用于同步自绘滚动条。</summary>
     internal sealed class ResultBox : RichTextBox
     {
         public event EventHandler Scrolled;
@@ -878,9 +882,9 @@ namespace Zhongyi
     }
 
     /// <summary>
-    /// Draws a themed scrollbar over the native RichTextBox scrollbar. Mouse hit-testing
-    /// returns HTTRANSPARENT, so the fully functional native scrollbar underneath still
-    /// receives clicks, drags and the mouse wheel; only its white default visuals are hidden.
+    /// 覆盖在原生 RichTextBox 滚动条之上的主题化外观层。
+    /// 命中测试返回 HTTRANSPARENT，让点击、拖拽继续穿透给下方完好的原生滚动条，
+    /// 只隐藏系统默认的白色外观并按 GetScrollInfo 重绘滑块。
     /// </summary>
     internal sealed class ScrollOverlay : Control
     {
@@ -913,6 +917,7 @@ namespace Zhongyi
 
         protected override void WndProc(ref Message m)
         {
+            // 命中测试透明化，使原生滚动条接收全部鼠标交互；滚轮则显式转发给目标文本框。
             if (m.Msg == Native.WM_NCHITTEST)
             {
                 m.Result = (IntPtr)Native.HTTRANSPARENT;
@@ -936,6 +941,7 @@ namespace Zhongyi
             g.Clear(_background);
             if (_target == null || !_target.IsHandleCreated) return;
 
+            // 由原生滚动条的 nPage/total/nPos 推算滑块高度和位置，保证与真实滚动状态一致。
             Native.SCROLLINFO info = new Native.SCROLLINFO();
             info.cbSize = (uint)Marshal.SizeOf(typeof(Native.SCROLLINFO));
             info.fMask = (uint)Native.SIF_ALL;

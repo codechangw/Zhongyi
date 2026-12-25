@@ -1,3 +1,4 @@
+// 设置窗口：全部控件按逻辑像素手工布局，再通过 Dpi.S 换算，保证不同 DPI 下比例一致。
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -9,6 +10,8 @@ namespace Zhongyi
 {
     internal sealed class SettingsForm : ChromeForm
     {
+        // 以下坐标/尺寸均为 96 DPI 下的逻辑像素；XLeft/XRight 界定内容左右边距，
+        // Sec1Y/Sec2Y/Sec3Y 是三个分组标题的纵坐标，其余常量为各控件在内容区内的相对位置。
         private const int LogicalWidth = 540;
         private const int HeaderHLogical = 78;
         private const int FooterHLogical = 86;
@@ -282,7 +285,7 @@ namespace Zhongyi
             _cancelButton.TabIndex = 2;
             _closeButton.TabIndex = 3;
 
-            // Event subscriptions come after defaults are assigned.
+            // 事件订阅放在所有控件初始值赋完以后，避免初始化过程误触发「配置已修改」清理逻辑。
             _apiKeyField.ValueChanged += ConnectionFieldChanged;
             _baseUrlField.ValueChanged += ConnectionFieldChanged;
             _modelField.ValueChanged += ConnectionFieldChanged;
@@ -301,6 +304,7 @@ namespace Zhongyi
             _contentPanel.AutoScrollMinSize = new Size(0, Dpi.S(ContentHLogical));
         }
 
+        // 把内容区的逻辑坐标统一换算成物理像素矩形。
         private Rectangle ContentRect(int x, int y, int w, int h)
         {
             return new Rectangle(Dpi.S(x), Dpi.S(y), Dpi.S(w), Dpi.S(h));
@@ -429,6 +433,7 @@ namespace Zhongyi
             }
         }
 
+        // 在光标所在显示器居中，窗口高度受工作区限制并由 _contentPanel 承担滚动。
         private void LayoutWindow()
         {
             int desiredHeight = _headerHeight + Dpi.S(ContentHLogical) + _footerHeight;
@@ -500,7 +505,7 @@ namespace Zhongyi
 
         private void DrawSection(Graphics g, int logicalTopPlusOffset, string text, int offsetX)
         {
-            // logicalTopPlusOffset is already a pixel Y plus the scroll offset.
+            // 传入的纵坐标已换算为物理像素并叠加 AutoScrollPosition，此处只做水平缩放。
             int x = Dpi.S(XLeft) + offsetX;
             int barWidth = Dpi.S(3);
             int barHeight = Dpi.S(13);
@@ -530,7 +535,7 @@ namespace Zhongyi
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Palette.Window);
 
-            // Header
+            // 顶部标题区
             int markSize = Dpi.S(28);
             int markX = Dpi.S(XLeft);
             int markY = Dpi.S(20);
@@ -547,7 +552,7 @@ namespace Zhongyi
             TextRenderer.DrawText(g, "选中文字，连按两次快捷键即可翻译", _subtitleFont, subtitleRect, Palette.TextMuted,
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
 
-            // Footer
+            // 底部操作区
             using (Pen linePen = new Pen(Palette.Border, Dpi.SF(1f)))
             {
                 g.DrawLine(linePen, Dpi.S(1), _footerTop, _formWidth - Dpi.S(1), _footerTop);
@@ -569,7 +574,7 @@ namespace Zhongyi
                 }
             }
 
-            // Border sits above the background, beneath the children (the side/bottom edges stay visible).
+            // 边框画在背景之上、子控件之下，使窗口侧边与底边的圆角边框始终可见。
             RectangleF borderRect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             Drawing.DrawRound(g, Palette.Border, borderRect, Dpi.SF(14f), Dpi.SF(1f));
         }
@@ -673,6 +678,7 @@ namespace Zhongyi
             }
         }
 
+        // 用当前填写的 Key/地址/模型发一次最小请求；修改任一连接字段都会取消进行中的测试。
         private async void TestClicked(object sender, EventArgs e)
         {
             if (_testing) return;
@@ -767,6 +773,7 @@ namespace Zhongyi
             }
         }
 
+        // 校验所有输入后交由 TrayApp.ApplySettings 原子应用；失败时留在窗内并显示页脚错误。
         private void SaveClicked(object sender, EventArgs e)
         {
             if (_closing) return;
