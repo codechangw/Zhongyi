@@ -30,6 +30,7 @@ namespace Zhongyi
         // 用户手动调整过的浮窗尺寸（逻辑像素）；0 表示自动适配内容。
         public int PopupWidth = 0;
         public int PopupHeight = 0;
+        public bool ShowUsage = false;
 
         public static AppSettings CreateDefault()
         {
@@ -52,6 +53,7 @@ namespace Zhongyi
             copy.Theme = Theme;
             copy.PopupWidth = PopupWidth;
             copy.PopupHeight = PopupHeight;
+            copy.ShowUsage = ShowUsage;
             return copy;
         }
 
@@ -101,6 +103,7 @@ namespace Zhongyi
         public string Theme { get; set; }
         public int? PopupWidth { get; set; }
         public int? PopupHeight { get; set; }
+        public bool? ShowUsage { get; set; }
     }
 
     /// <summary>管理 settings.json 与诊断日志所在的本地数据目录，以及 API Key 的 DPAPI 加解密。</summary>
@@ -185,6 +188,7 @@ namespace Zhongyi
                         settings.AutoStart = dto.AutoStart;
                         if (dto.PopupWidth.HasValue) settings.PopupWidth = dto.PopupWidth.Value;
                         if (dto.PopupHeight.HasValue) settings.PopupHeight = dto.PopupHeight.Value;
+                        if (dto.ShowUsage.HasValue) settings.ShowUsage = dto.ShowUsage.Value;
                     }
                 }
             }
@@ -212,7 +216,7 @@ namespace Zhongyi
         {
             settings.Normalize();
             SettingsDto dto = new SettingsDto();
-            dto.Version = 5;
+            dto.Version = 6;
             dto.ApiKeyProtected = string.IsNullOrEmpty(settings.ApiKey) ? string.Empty : Protect(settings.ApiKey);
             dto.BaseUrl = settings.BaseUrl;
             dto.Model = settings.Model;
@@ -226,6 +230,7 @@ namespace Zhongyi
             dto.Theme = settings.Theme;
             dto.PopupWidth = settings.PopupWidth;
             dto.PopupHeight = settings.PopupHeight;
+            dto.ShowUsage = settings.ShowUsage;
 
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             string json = serializer.Serialize(dto);

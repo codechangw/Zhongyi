@@ -738,6 +738,7 @@ namespace Zhongyi
                       ", doubleCopy=" + _settings.DoubleCopy.ToString() +
                       ", trigger=" + _settings.TriggerHotkey +
                       ", follow=" + _settings.FollowSelection.ToString() +
+                      ", showUsage=" + _settings.ShowUsage.ToString() +
                       ", hotkey=" + (string.IsNullOrEmpty(_settings.Hotkey) ? "(none)" : _settings.Hotkey) +
                       ", autoStart=" + _settings.AutoStart.ToString() +
                       ", theme=" + _settings.Theme +

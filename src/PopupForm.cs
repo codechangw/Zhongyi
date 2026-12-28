@@ -39,28 +39,30 @@ namespace Zhongyi
         private const int MinWindowHeightLogical = 300;
         private const int ResizeEdgeLogical = 6;
         private const int ResizeCornerLogical = 14;
-        private const int PadXLogical = 18;
-        private const int HeaderTopLogical = 14;
+        private const int PadXLogical = 12;
+        private const int HeaderTopLogical = 10;
         private const int HeaderHLogical = 30;
-        private const int SourceTopLogical = 54;
+        private const int SourceTopLogical = 46;
         private const int AutoSourceLinesLogical = 2;
         private const int ManualSourceLinesLogical = 4;
-        private const int SourceTopPadLogical = 9;
-        private const int SourceBottomPadLogical = 9;
+        private const int SourceTopPadLogical = 7;
+        private const int SourceBottomPadLogical = 7;
         private const int SourceCaptionGapLogical = 4;
-        private const int SourceSidePadLogical = 12;
+        private const int SourceSidePadLogical = 10;
         private const int SourceCopyButtonLogical = 26;
         private const int EditRightMarginLogical = 10;
-        private const int DividerGapLogical = 12;
-        private const int CaptionGapTopLogical = 11;
-        private const int CaptionGapBottomLogical = 7;
+        private const int DividerGapLogical = 8;
+        private const int CaptionGapTopLogical = 8;
+        private const int CaptionControlHLogical = 26;
+        private const int CaptionTextGapLogical = 8;
+        private const int CaptionControlGapLogical = 8;
+        private const int TranslateButtonWLogical = 54;
+        private const int CaptionGapBottomLogical = 6;
         private const int LoadingResultHLogical = 82;
         private const int MinResultHLogical = 42;
         private const int MaxResultHLogical = 320;
         private const int MaxErrorHLogical = 180;
-        private const int FooterGapLogical = 12;
-        private const int FooterHLogical = 36;
-        private const int BottomPadLogical = 14;
+        private const int BottomPadLogical = 18;
         private const string ExplanationHeading = "【解释】";
 
         private readonly Action _openSettings;
@@ -91,7 +93,6 @@ namespace Zhongyi
         private readonly Font _statusFont;
         private readonly Font _loadingFont;
         private readonly Font _errorFont;
-        private readonly Font _footerFont;
         private readonly Font _markFont;
         private readonly Font _alertFont;
 
@@ -116,6 +117,7 @@ namespace Zhongyi
         private bool _explanationHeaderAppended;
         private string _errorMessage = string.Empty;
         private string _statusText = string.Empty;
+        private bool _statusIsUsage;
         private Color _statusColor;
         private CancellationTokenSource _cts;
         private bool _pinned;
@@ -143,7 +145,6 @@ namespace Zhongyi
         private Rectangle _resultRect;
         private int _dividerY;
         private int _captionTop;
-        private int _footerTop;
         private int _width;
         private int _headerDragHeight;
         private int _contentLeft;
@@ -195,7 +196,6 @@ namespace Zhongyi
             _statusFont = Ui.Body(11.5f);
             _loadingFont = Ui.Body(13f);
             _errorFont = Ui.Body(12.5f);
-            _footerFont = Ui.Body(11f);
             _markFont = Ui.Body(12.5f, FontStyle.Bold);
             _alertFont = Ui.Sans(12f, FontStyle.Bold);
             _statusColor = palette.TextMuted;
@@ -245,19 +245,19 @@ namespace Zhongyi
             _closeButton.Click += CloseClicked;
 
             _translateButton = new ThemeButton(palette, palette.Surface, ButtonKind.Secondary);
-            _translateButton.CornerRadius = 10f;
+            _translateButton.CornerRadius = 8f;
             _translateButton.Text = "翻译";
             _translateButton.AccessibleName = "翻译";
-            _translateButton.Font = Ui.Body(13f, FontStyle.Bold);
+            _translateButton.Font = Ui.Body(12f, FontStyle.Bold);
             _translateButton.Click += TranslateClicked;
 
-            _copyButton = new ThemeButton(palette, palette.Surface, ButtonKind.Primary);
+            _copyButton = new ThemeButton(palette, palette.SurfaceAlt, ButtonKind.Subtle);
+            _copyButton.IconOnly = true;
             _copyButton.Glyph = Glyphs.Copy;
-            _copyButton.GlyphSize = 14f;
-            _copyButton.CornerRadius = 10f;
+            _copyButton.GlyphSize = 13f;
+            _copyButton.CornerRadius = 8f;
             _copyButton.Text = "复制译文";
             _copyButton.AccessibleName = "复制译文";
-            _copyButton.Font = Ui.Body(13f, FontStyle.Bold);
             _copyButton.Click += CopyClicked;
 
             _copySourceButton = new ThemeButton(palette, palette.SurfaceAlt, ButtonKind.Subtle);
@@ -577,6 +577,7 @@ namespace Zhongyi
             _explanationHeaderAppended = false;
             _errorMessage = string.Empty;
             _statusText = string.Empty;
+            _statusIsUsage = false;
             _statusColor = Palette.TextMuted;
             if (_sourceBox != null) _sourceBox.TabStop = false;
             SetSourceTextSilently(string.Empty);
@@ -590,6 +591,7 @@ namespace Zhongyi
             _resultBox.Visible = false;
             _statusText = "请求失败";
             _statusColor = Palette.Danger;
+            _statusIsUsage = false;
             UpdateActionButtons();
             PrepareLayoutForState();
             ShowPrepared(_activateOnShow);
@@ -695,6 +697,7 @@ namespace Zhongyi
             _outputTruncated = false;
             _statusText = "正在连接…";
             _statusColor = Palette.TextMuted;
+            _statusIsUsage = false;
             _resultBox.Visible = false;
             _scrollOverlay.Visible = false;
             _resultBox.Text = string.Empty;
@@ -818,6 +821,7 @@ namespace Zhongyi
                 _resultBox.Visible = false;
                 _statusText = "请求失败";
                 _statusColor = Palette.Danger;
+                _statusIsUsage = false;
                 UpdateActionButtons();
                 PrepareLayoutForState();
                 ClampToScreen();
@@ -834,6 +838,7 @@ namespace Zhongyi
                 _resultBox.Visible = false;
                 _statusText = "请求失败";
                 _statusColor = Palette.Danger;
+                _statusIsUsage = false;
                 UpdateActionButtons();
                 PrepareLayoutForState();
                 ClampToScreen();
@@ -853,6 +858,7 @@ namespace Zhongyi
             _resultBox.Text = BuildResultDisplayText();
             _resultBox.Visible = true;
             _statusColor = Palette.TextMuted;
+            _statusIsUsage = false;
             string originNote = fromHistory ? "上次翻译记录" : (fromCache ? "本次会话缓存" : string.Empty);
             string cacheNote = originNote.Length > 0 ? " · " + originNote : string.Empty;
             if (_outputTruncated)
@@ -869,10 +875,12 @@ namespace Zhongyi
             {
                 _statusText = (originNote.Length > 0 ? originNote + " · DeepSeek · " : "DeepSeek · ") +
                               _totalTokens.ToString() + " tokens";
+                _statusIsUsage = true;
             }
             else
             {
                 _statusText = originNote.Length > 0 ? originNote : (_explainRequested ? "翻译与解释完成" : "翻译完成");
+                _statusIsUsage = true;
             }
             UpdateActionButtons();
             PrepareLayoutForState();
@@ -1120,9 +1128,11 @@ namespace Zhongyi
             bool ok = ClipboardHelper.SetText(_translation);
             ResetSourceCopyButton();
             _copyFeedback = true;
-            _copyButton.Text = ok ? "已复制" : "复制失败";
-            _copyButton.Glyph = ok ? Glyphs.Check : Glyphs.Copy;
-            _copyButton.AccessibleName = _copyButton.Text;
+            string feedback = ok ? "已复制" : "复制失败";
+            _copyButton.Text = feedback;
+            _copyButton.Glyph = ok ? Glyphs.Check : Glyphs.Error;
+            _copyButton.AccessibleName = feedback;
+            _tips.SetToolTip(_copyButton, feedback);
             _copyFeedbackTimer.Stop();
             _copyFeedbackTimer.Start();
         }
@@ -1152,6 +1162,7 @@ namespace Zhongyi
             _copyButton.Text = "复制译文";
             _copyButton.Glyph = Glyphs.Copy;
             _copyButton.AccessibleName = "复制译文";
+            _tips.SetToolTip(_copyButton, "复制译文");
         }
 
         private void ResetSourceCopyButton()
@@ -1277,6 +1288,17 @@ namespace Zhongyi
             return Math.Max(_captionFont.Height, Dpi.S(SourceCopyButtonLogical));
         }
 
+        private int CaptionRowHeight()
+        {
+            return Math.Max(_captionFont.Height, Dpi.S(CaptionControlHLogical));
+        }
+
+        private int CaptionTextWidthPx()
+        {
+            Size size = TextRenderer.MeasureText(ResultCaption(), _captionFont, new Size(int.MaxValue, int.MaxValue), Drawing.SingleLine);
+            return Math.Max(1, size.Width);
+        }
+
         private bool HasCustomWindowSize
         {
             get { return _customWidthPx > 0 && _customHeightPx > 0; }
@@ -1302,15 +1324,14 @@ namespace Zhongyi
             {
                 captionTop = Dpi.S(HeaderTopLogical) + Dpi.S(HeaderHLogical) + Dpi.S(12);
             }
-            int resultTop = captionTop + _captionFont.Height + Dpi.S(CaptionGapBottomLogical);
+            int resultTop = captionTop + CaptionRowHeight() + Dpi.S(CaptionGapBottomLogical);
             int minimumResult = Dpi.S(LoadingResultHLogical);
             if (_state == PopupState.Error)
             {
                 int errorHeight = MeasureErrorHeight(CurrentLayoutWidth(), _errorMessage);
                 if (errorHeight > minimumResult) minimumResult = errorHeight;
             }
-            int required = resultTop + minimumResult + Dpi.S(FooterGapLogical) +
-                           Dpi.S(FooterHLogical) + Dpi.S(BottomPadLogical);
+            int required = resultTop + minimumResult + Dpi.S(BottomPadLogical);
             return Math.Max(required, Dpi.S(MinWindowHeightLogical));
         }
 
@@ -1371,7 +1392,7 @@ namespace Zhongyi
             _contentRight = _width - padX;
             _headerTop = Dpi.S(HeaderTopLogical);
             _headerH = Dpi.S(HeaderHLogical);
-            _headerDragHeight = Dpi.S(48);
+            _headerDragHeight = _headerTop + _headerH + Dpi.S(4);
 
             int sourceTop = Dpi.S(SourceTopLogical);
             int cardWidth = _width - padX * 2;
@@ -1389,10 +1410,8 @@ namespace Zhongyi
                 _captionTop = _headerTop + _headerH + Dpi.S(12);
             }
 
-            int captionHeight = _captionFont.Height;
-            int resultTop = _captionTop + captionHeight + Dpi.S(CaptionGapBottomLogical);
-            int footerGap = Dpi.S(FooterGapLogical);
-            int footerH = Dpi.S(FooterHLogical);
+            int captionRowHeight = CaptionRowHeight();
+            int resultTop = _captionTop + captionRowHeight + Dpi.S(CaptionGapBottomLogical);
             int bottomPad = Dpi.S(BottomPadLogical);
             int minimumResult = Dpi.S(MinResultHLogical);
             int minHeight = MinimumWindowHeightPx();
@@ -1405,11 +1424,11 @@ namespace Zhongyi
             {
                 int targetHeight = Math.Max(_customHeightPx, minHeight);
                 if (targetHeight > maxFormHeight) targetHeight = maxFormHeight;
-                resultHeight = targetHeight - resultTop - footerGap - footerH - bottomPad;
+                resultHeight = targetHeight - resultTop - bottomPad;
                 if (resultHeight < minimumResult)
                 {
                     resultHeight = minimumResult;
-                    targetHeight = resultTop + resultHeight + footerGap + footerH + bottomPad;
+                    targetHeight = resultTop + resultHeight + bottomPad;
                 }
                 _customHeightPx = targetHeight;
                 totalHeight = targetHeight;
@@ -1417,7 +1436,7 @@ namespace Zhongyi
             else
             {
                 resultHeight = desiredResultHeight;
-                totalHeight = resultTop + resultHeight + footerGap + footerH + bottomPad;
+                totalHeight = resultTop + resultHeight + bottomPad;
                 if (totalHeight < minHeight)
                 {
                     resultHeight += minHeight - totalHeight;
@@ -1428,28 +1447,43 @@ namespace Zhongyi
                     int newResult = resultHeight - (totalHeight - maxFormHeight);
                     if (newResult < minimumResult) newResult = minimumResult;
                     resultHeight = newResult;
-                    totalHeight = resultTop + resultHeight + footerGap + footerH + bottomPad;
+                    totalHeight = resultTop + resultHeight + bottomPad;
                 }
             }
 
-            int footerTop = resultTop + resultHeight + footerGap;
             _resultRect = new Rectangle(padX, resultTop, _width - padX * 2, resultHeight);
-            _footerTop = footerTop;
             ClientSize = new Size(_width, totalHeight);
 
             int headerButton = Dpi.S(30);
-            int headerButtonY = Dpi.S(12);
+            int headerButtonY = _headerTop;
             int gap = Dpi.S(4);
             _closeButton.SetBounds(_width - padX - headerButton, headerButtonY, headerButton, headerButton);
             _settingsButton.SetBounds(_closeButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
             _manualButton.SetBounds(_settingsButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
             _pinButton.SetBounds(_manualButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
 
-            int copyWidth = Dpi.S(106);
-            int translateWidth = Dpi.S(72);
-            int footerButtonH = Dpi.S(FooterHLogical);
-            _copyButton.SetBounds(_width - padX - copyWidth, footerTop, copyWidth, footerButtonH);
-            _translateButton.SetBounds(_copyButton.Left - Dpi.S(6) - translateWidth, footerTop, translateWidth, footerButtonH);
+            int captionControlH = Dpi.S(CaptionControlHLogical);
+            int captionControlY = _captionTop + (captionRowHeight - captionControlH) / 2;
+            bool showTranslate = ShowSourceInput();
+            _translateButton.Visible = showTranslate;
+            if (showTranslate)
+            {
+                _translateButton.SetBounds(
+                    _contentLeft + CaptionTextWidthPx() + Dpi.S(CaptionTextGapLogical),
+                    captionControlY,
+                    Dpi.S(TranslateButtonWLogical),
+                    captionControlH);
+            }
+            bool showCopy = _state == PopupState.Done;
+            _copyButton.Visible = showCopy;
+            if (showCopy)
+            {
+                _copyButton.SetBounds(
+                    _width - padX - Dpi.S(SourceSidePadLogical) - captionControlH,
+                    captionControlY,
+                    captionControlH,
+                    captionControlH);
+            }
 
             if (ShowSourceInput())
             {
@@ -1929,7 +1963,6 @@ namespace Zhongyi
                 DrawIdleHint(g);
             }
 
-            DrawFooter(g);
             DrawResizeGrip(g);
         }
 
@@ -2020,24 +2053,32 @@ namespace Zhongyi
             return "译文";
         }
 
+        private bool ShouldShowStatus()
+        {
+            if (string.IsNullOrEmpty(_statusText)) return false;
+            if (_statusIsUsage && (_settings == null || !_settings.ShowUsage)) return false;
+            return true;
+        }
+
         private void DrawCaption(Graphics g)
         {
             string caption = ResultCaption();
-            int left = Dpi.S(PadXLogical);
-            int right = _width - Dpi.S(PadXLogical);
-            Rectangle captionRect = new Rectangle(left, _captionTop, right - left, _captionFont.Height);
-            if (_statusText.Length > 0)
-            {
-                Size statusSize = Drawing.Measure(g, _statusText, _statusFont);
-                int statusWidth = Math.Min(statusSize.Width + Dpi.S(2), Math.Max(0, right - left - Dpi.S(92)));
-                Rectangle statusRect = new Rectangle(right - statusWidth, _captionTop, statusWidth, _captionFont.Height);
-                TextRenderer.DrawText(g, _statusText, _statusFont, statusRect, _statusColor,
-                    Drawing.SingleLine | TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-                int captionWidth = Math.Max(1, statusRect.Left - Dpi.S(8) - left);
-                captionRect.Width = captionWidth;
-            }
+            int rowH = CaptionRowHeight();
+            int captionY = _captionTop + (rowH - _captionFont.Height) / 2;
+            int captionWidth = CaptionTextWidthPx();
+            Rectangle captionRect = new Rectangle(_contentLeft, captionY, captionWidth + Dpi.S(2), _captionFont.Height);
             TextRenderer.DrawText(g, caption, _captionFont, captionRect, Palette.TextMuted,
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            if (!ShouldShowStatus()) return;
+            int right = _copyButton.Visible ? _copyButton.Left - Dpi.S(CaptionControlGapLogical) : _width - Dpi.S(PadXLogical);
+            int leftBound = _translateButton.Visible ? _translateButton.Right + Dpi.S(CaptionControlGapLogical) : captionRect.Right + Dpi.S(CaptionControlGapLogical);
+            int available = right - leftBound;
+            if (available < Dpi.S(24)) return;
+            Size statusSize = Drawing.Measure(g, _statusText, _statusFont);
+            int statusWidth = Math.Min(statusSize.Width + Dpi.S(2), available);
+            Rectangle statusRect = new Rectangle(right - statusWidth, _captionTop, statusWidth, rowH);
+            TextRenderer.DrawText(g, _statusText, _statusFont, statusRect, _statusColor,
+                Drawing.SingleLine | TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
 
         private void DrawLoading(Graphics g)
@@ -2105,17 +2146,6 @@ namespace Zhongyi
             Rectangle messageRect = new Rectangle(textX, textY, Math.Max(1, textWidth), Math.Max(1, textHeight));
             TextRenderer.DrawText(g, _errorMessage, _errorFont, messageRect, Palette.Danger,
                 Drawing.Wrapped | TextFormatFlags.EndEllipsis);
-        }
-
-        private void DrawFooter(Graphics g)
-        {
-            int left = Dpi.S(PadXLogical);
-            int right = _translateButton.Left - Dpi.S(10);
-            if (right <= left) return;
-            Rectangle hintRect = new Rectangle(left, _footerTop, right - left, Dpi.S(FooterHLogical));
-            string hint = right - left < Dpi.S(96) ? "仅供参考" : "AI 生成内容仅供参考";
-            TextRenderer.DrawText(g, hint, _footerFont, hintRect, Palette.TextMuted,
-                Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
 
         // 安装全局低级鼠标钩子（WH_MOUSE_LL），检测浮窗之外的点击。

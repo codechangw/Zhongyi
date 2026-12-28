@@ -55,6 +55,9 @@ namespace Zhongyi
         private const int FollowX = 350;
         private const int FollowW = 162;
         private const int ExplainY = 294;
+        private const int ExplainW = 276;
+        private const int ShowUsageX = 316;
+        private const int ShowUsageW = 196;
         private const int HotkeyY = 336;
         private const int HotkeyH = 38;
         private const int HotkeyX = 112;
@@ -88,6 +91,7 @@ namespace Zhongyi
         private readonly HotkeyField _triggerField;
         private readonly ThemedCheckBox _followCheck;
         private readonly ThemedCheckBox _explainCheck;
+        private readonly ThemedCheckBox _showUsageCheck;
         private readonly ThemedCheckBox _autoStartCheck;
         private readonly HotkeyField _hotkeyField;
         private readonly Dictionary<string, ThemeButton> _targetChips = new Dictionary<string, ThemeButton>();
@@ -243,9 +247,15 @@ namespace Zhongyi
 
             _explainCheck = new ThemedCheckBox(palette, palette.Window, "附带解释（说明选中内容的意思）");
             _explainCheck.Checked = _initial.ExplainSelection;
-            _explainCheck.Bounds = ContentRect(XLeft, ExplainY, ContentWidth, 26);
+            _explainCheck.Bounds = ContentRect(XLeft, ExplainY, ExplainW, 26);
             _contentPanel.Controls.Add(_explainCheck);
             _tips.SetToolTip(_explainCheck, "开启后，译文下方会用简体中文解释选中内容在当前语境中的含义，尤其适合专业术语、缩写和行业黑话。默认开启。");
+
+            _showUsageCheck = new ThemedCheckBox(palette, palette.Window, "显示模型与 token 用量");
+            _showUsageCheck.Checked = _initial.ShowUsage;
+            _showUsageCheck.Bounds = ContentRect(ShowUsageX, ExplainY, ShowUsageW, 26);
+            _contentPanel.Controls.Add(_showUsageCheck);
+            _tips.SetToolTip(_showUsageCheck, "开启后，在“译文与解释”右侧显示模型名称和 token 用量；加载、错误和“未生成解释”等提示不受影响。默认关闭。");
 
             _hotkeyField = new HotkeyField(palette, palette.Window);
             _hotkeyField.Value = _initial.Hotkey;
@@ -293,6 +303,7 @@ namespace Zhongyi
             _triggerField.HotkeyChanged += HotkeyChanged;
             _followCheck.CheckedChanged += GeneralControlChanged;
             _explainCheck.CheckedChanged += GeneralControlChanged;
+            _showUsageCheck.CheckedChanged += GeneralControlChanged;
             _autoStartCheck.CheckedChanged += GeneralControlChanged;
             _hotkeyField.HotkeyChanged += HotkeyChanged;
 
@@ -327,6 +338,7 @@ namespace Zhongyi
             _triggerField.TabIndex = order++;
             _followCheck.TabIndex = order++;
             _explainCheck.TabIndex = order++;
+            _showUsageCheck.TabIndex = order++;
             _hotkeyField.TabIndex = order++;
             for (int i = 0; i < ThemeCodes.Length; i++)
             {
@@ -850,6 +862,7 @@ namespace Zhongyi
             next.TriggerHotkey = triggerSpec.Text;
             next.FollowSelection = _followCheck.Checked;
             next.ExplainSelection = _explainCheck.Checked;
+            next.ShowUsage = _showUsageCheck.Checked;
             next.Hotkey = hotkey;
             next.AutoStart = _autoStartCheck.Checked;
             next.Theme = _themeMode;
