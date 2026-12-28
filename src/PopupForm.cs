@@ -33,6 +33,14 @@ namespace Zhongyi
             Bottom = 8
         }
 
+        // 文本框底部的纵向拖拽手柄：分别调整原文输入框和译文框的高度。
+        private enum BoxDragKind
+        {
+            None,
+            Source,
+            Result
+        }
+
         // 所有布局常量均为 96 DPI 下的逻辑像素，由 ApplyLayout 统一换算并排布。
         private const int LogicalWidth = 480;
         private const int MinWindowWidthLogical = 400;
@@ -63,12 +71,16 @@ namespace Zhongyi
         private const int MaxResultHLogical = 320;
         private const int MaxErrorHLogical = 180;
         private const int BottomPadLogical = 18;
+        private const int BoxHandleWLogical = 30;
+        private const int BoxHandleHLogical = 4;
+        private const int SourceHandleHalfWLogical = 64;
+        private const int ResultHandleHalfWLogical = 72;
         private const string ExplanationHeading = "【解释】";
 
         private readonly Action _openSettings;
         private readonly Action _clipboardWritten;
         private readonly Action _openManualInput;
-        private readonly Action<int, int> _popupSizeChanged;
+        private readonly Action<int, int, int, int> _popupGeometryChanged;
         private readonly TranslationCache _translationCache;
         private readonly ToolTip _tips;
         private readonly System.Windows.Forms.Timer _dotsTimer;
@@ -134,10 +146,24 @@ namespace Zhongyi
         private int _sourceLineHeight;
         private int _customWidthPx;
         private int _customHeightPx;
+        private int _sourceBoxHeightOverridePx;
+        private int _resultBoxHeightOverridePx;
         private ResizeEdges _resizeEdges;
         private Point _resizeStartScreen;
         private Rectangle _resizeStartBounds;
         private Rectangle _resizeWorkingArea;
+        private BoxDragKind _boxDrag;
+        private BoxDragKind _hoverBoxDrag;
+        private bool _boxDragChanged;
+        private Point _boxDragStartScreen;
+        private int _boxDragStartWindowWidth;
+        private int _boxDragStartSourceHeight;
+        private int _boxDragStartResultHeight;
+        private int _boxDragStartResultTop;
+        private int _boxDragMinSourceHeight;
+        private int _boxDragMaxSourceHeight;
+        private int _boxDragMinResultHeight;
+        private int _boxDragMaxResultHeight;
 
         private Point _anchorCursor;
         private DateTime _shownAt;
@@ -165,20 +191,22 @@ namespace Zhongyi
         }
 
         public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten, Action openManualInput = null,
-            Action<int, int> popupSizeChanged = null, int savedWidthLogical = 0, int savedHeightLogical = 0,
-            TranslationCache translationCache = null)
+            Action<int, int, int, int> popupGeometryChanged = null, int savedWidthLogical = 0, int savedHeightLogical = 0,
+            TranslationCache translationCache = null, int savedSourceHeightLogical = 0, int savedResultHeightLogical = 0)
             : base(palette, 14, true)
         {
             _openSettings = openSettings;
             _clipboardWritten = clipboardWritten;
             _openManualInput = openManualInput;
-            _popupSizeChanged = popupSizeChanged;
+            _popupGeometryChanged = popupGeometryChanged;
             _translationCache = translationCache ?? new TranslationCache();
             if (savedWidthLogical > 0 && savedHeightLogical > 0)
             {
                 _customWidthPx = Dpi.S(savedWidthLogical);
                 _customHeightPx = Dpi.S(savedHeightLogical);
             }
+            if (savedSourceHeightLogical > 0) _sourceBoxHeightOverridePx = Dpi.S(savedSourceHeightLogical);
+            if (savedResultHeightLogical > 0) _resultBoxHeightOverridePx = Dpi.S(savedResultHeightLogical);
             if (appIcon != null) Icon = appIcon;
 
             Text = "中译";
@@ -1271,8 +1299,42 @@ namespace Zhongyi
 
         private int SourceBoxHeight()
         {
+            if (_sourceBoxHeightOverridePx > 0) return _sourceBoxHeightOverridePx;
             int lines = _manualMode ? ManualSourceLinesLogical : AutoSourceLinesLogical;
             return lines * SourceLineHeight() + Dpi.S(6);
+        }
+
+        private int SourceMinBoxHeightPx()
+        {
+            return SourceLineHeight() + Dpi.S(6);
+        }
+
+        private int SourceFixedAboveBoxPx()
+        {
+            // 从窗体顶部到原文框下边缘（不含原文框自身高度）的固定高度；
+            // resultTop = SourceFixedAboveBoxPx() + 原文框高度。
+            return Dpi.S(SourceTopLogical) + Dpi.S(SourceTopPadLogical) + SourceHeaderHeight() +
+                   Dpi.S(SourceCaptionGapLogical) + Dpi.S(SourceBottomPadLogical) +
+                   Dpi.S(DividerGapLogical) + Dpi.S(1) + Dpi.S(CaptionGapTopLogical) +
+                   CaptionRowHeight() + Dpi.S(CaptionGapBottomLogical);
+        }
+
+        private int SnapSourceBoxHeight(int rawPx, int maxPx)
+        {
+            int pad = Dpi.S(6);
+            int line = Math.Max(1, SourceLineHeight());
+            int maxLines = Math.Max(1, (maxPx - pad) / line);
+            int lines = (int)Math.Round((rawPx - pad) / (double)line);
+            if (lines < 1) lines = 1;
+            if (lines > maxLines) lines = maxLines;
+            return lines * line + pad;
+        }
+
+        private int MaxWindowHeightPx()
+        {
+            int max = GetLayoutWorkingArea().Height - Dpi.S(16);
+            if (max < Dpi.S(180)) max = Dpi.S(180);
+            return max;
         }
 
         private int MeasureSourceHeight()
@@ -1396,7 +1458,25 @@ namespace Zhongyi
 
             int sourceTop = Dpi.S(SourceTopLogical);
             int cardWidth = _width - padX * 2;
+            int maxFormHeight = MaxWindowHeightPx();
             int sourceHeight = MeasureSourceHeight();
+            if (sourceHeight > 0 && _sourceBoxHeightOverridePx > 0)
+            {
+                int minResultForClamp = Dpi.S(LoadingResultHLogical);
+                if (_state == PopupState.Error)
+                {
+                    int errorHeight = MeasureErrorHeight(width, _errorMessage);
+                    if (errorHeight > minResultForClamp) minResultForClamp = errorHeight;
+                }
+                int maxSource = maxFormHeight - Dpi.S(BottomPadLogical) - SourceFixedAboveBoxPx() - minResultForClamp;
+                int minSource = SourceMinBoxHeightPx();
+                if (maxSource < minSource) maxSource = minSource;
+                if (_sourceBoxHeightOverridePx > maxSource)
+                {
+                    _sourceBoxHeightOverridePx = maxSource;
+                    sourceHeight = MeasureSourceHeight();
+                }
+            }
             if (sourceHeight > 0)
             {
                 _sourceCardRect = new Rectangle(padX, sourceTop, cardWidth, sourceHeight);
@@ -1415,23 +1495,37 @@ namespace Zhongyi
             int bottomPad = Dpi.S(BottomPadLogical);
             int minimumResult = Dpi.S(MinResultHLogical);
             int minHeight = MinimumWindowHeightPx();
-            int maxFormHeight = workingArea.Height - Dpi.S(16);
             if (maxFormHeight < minHeight) maxFormHeight = minHeight;
 
             int resultHeight;
             int totalHeight;
             if (HasCustomWindowSize)
             {
-                int targetHeight = Math.Max(_customHeightPx, minHeight);
-                if (targetHeight > maxFormHeight) targetHeight = maxFormHeight;
-                resultHeight = targetHeight - resultTop - bottomPad;
-                if (resultHeight < minimumResult)
+                if (_resultBoxHeightOverridePx > 0)
                 {
-                    resultHeight = minimumResult;
-                    targetHeight = resultTop + resultHeight + bottomPad;
+                    int minimumForWindow = Math.Max(minimumResult, minHeight - resultTop - bottomPad);
+                    int maxResult = Math.Max(minimumForWindow, maxFormHeight - resultTop - bottomPad);
+                    int preferred = _resultBoxHeightOverridePx;
+                    if (preferred < minimumForWindow) preferred = minimumForWindow;
+                    if (preferred > maxResult) preferred = maxResult;
+                    resultHeight = preferred;
+                    totalHeight = resultTop + resultHeight + bottomPad;
+                    _customHeightPx = totalHeight;
+                    _resultBoxHeightOverridePx = resultHeight;
                 }
-                _customHeightPx = targetHeight;
-                totalHeight = targetHeight;
+                else
+                {
+                    int targetHeight = Math.Max(_customHeightPx, minHeight);
+                    if (targetHeight > maxFormHeight) targetHeight = maxFormHeight;
+                    resultHeight = targetHeight - resultTop - bottomPad;
+                    if (resultHeight < minimumResult)
+                    {
+                        resultHeight = minimumResult;
+                        targetHeight = resultTop + resultHeight + bottomPad;
+                    }
+                    _customHeightPx = targetHeight;
+                    totalHeight = targetHeight;
+                }
             }
             else
             {
@@ -1747,6 +1841,8 @@ namespace Zhongyi
 
             _customWidthPx = newWidth;
             _customHeightPx = newHeight;
+            // 整体窗口拖拽期间以窗口高度为准；松开后再把实际译文框高度记为显式偏好。
+            _resultBoxHeightOverridePx = 0;
             if (Location.X != newLeft || Location.Y != newTop) Location = new Point(newLeft, newTop);
             ApplyLayout(0);
         }
@@ -1760,16 +1856,21 @@ namespace Zhongyi
             if (!HasCustomWindowSize) return;
             ApplyLayout(0);
             ClampToScreen();
-            NotifyWindowSizeChanged();
+            _resultBoxHeightOverridePx = _resultRect.Height;
+            NotifyGeometryChanged();
             Diag.Info("Popup resized: " + _customWidthPx.ToString() + "x" + _customHeightPx.ToString() +
                       " px (" + ToLogical(_customWidthPx).ToString() + "x" + ToLogical(_customHeightPx).ToString() + " logical)");
         }
 
-        private void NotifyWindowSizeChanged()
+        private void NotifyGeometryChanged()
         {
-            if (_popupSizeChanged == null) return;
-            if (HasCustomWindowSize) _popupSizeChanged(ToLogical(_customWidthPx), ToLogical(_customHeightPx));
-            else _popupSizeChanged(0, 0);
+            if (_popupGeometryChanged == null) return;
+            bool custom = HasCustomWindowSize;
+            int width = custom ? ToLogical(_customWidthPx) : 0;
+            int height = custom ? ToLogical(_customHeightPx) : 0;
+            int sourceHeight = _sourceBoxHeightOverridePx > 0 ? ToLogical(_sourceBoxHeightOverridePx) : 0;
+            int resultHeight = custom && _resultRect.Height > 0 ? ToLogical(_resultRect.Height) : 0;
+            _popupGeometryChanged(width, height, sourceHeight, resultHeight);
         }
 
         private static int ToLogical(int pixels)
@@ -1779,16 +1880,171 @@ namespace Zhongyi
             return (int)Math.Round(pixels / Dpi.Factor);
         }
 
+        private bool IsDraggingGeometry
+        {
+            get { return _resizeEdges != ResizeEdges.None || _boxDrag != BoxDragKind.None; }
+        }
+
+        // 原文框/译文框底部中点的纵向手柄命中区；避开四边、四角与底部窗口缩放带。
+        private BoxDragKind HitTestBoxDrag(Point point)
+        {
+            if (_width <= 0) return BoxDragKind.None;
+            if (ShowSourceInput() && _sourceCardRect.Width > 0)
+            {
+                int cx = _width / 2;
+                int half = Dpi.S(SourceHandleHalfWLogical);
+                int top = _sourceCardRect.Bottom - Dpi.S(SourceBottomPadLogical);
+                int bottom = _dividerY >= 0 ? _dividerY : _sourceCardRect.Bottom;
+                if (point.X >= cx - half && point.X <= cx + half && point.Y >= top && point.Y <= bottom)
+                {
+                    return BoxDragKind.Source;
+                }
+            }
+            if (_resultBox != null && _resultBox.Visible && _resultRect.Width > 0)
+            {
+                int cx = _width / 2;
+                int half = Dpi.S(ResultHandleHalfWLogical);
+                int top = _resultRect.Bottom;
+                int bottom = ClientSize.Height - Dpi.S(7);
+                if (point.X >= cx - half && point.X <= cx + half && point.Y >= top && point.Y <= bottom)
+                {
+                    return BoxDragKind.Result;
+                }
+            }
+            return BoxDragKind.None;
+        }
+
+        private void SetBoxHover(BoxDragKind kind)
+        {
+            if (_hoverBoxDrag == kind) return;
+            _hoverBoxDrag = kind;
+            Invalidate();
+        }
+
+        private void BeginBoxDrag(BoxDragKind kind, Point screenPoint)
+        {
+            if (kind == BoxDragKind.None) return;
+            int maxForm = MaxWindowHeightPx();
+            int bottomPad = Dpi.S(BottomPadLogical);
+            _boxDrag = kind;
+            _boxDragStartScreen = screenPoint;
+            _boxDragStartWindowWidth = ClientSize.Width;
+            _boxDragStartSourceHeight = SourceBoxHeight();
+            _boxDragStartResultHeight = _resultRect.Height;
+            _boxDragStartResultTop = _resultRect.Top;
+            _boxDragChanged = false;
+            _boxDragMinSourceHeight = SourceMinBoxHeightPx();
+            _boxDragMaxSourceHeight = _boxDragStartSourceHeight;
+            _boxDragMinResultHeight = _boxDragStartResultHeight;
+            _boxDragMaxResultHeight = _boxDragStartResultHeight;
+            if (kind == BoxDragKind.Source)
+            {
+                int maxSource = maxForm - bottomPad - SourceFixedAboveBoxPx() - _boxDragStartResultHeight;
+                if (maxSource < _boxDragMinSourceHeight) maxSource = _boxDragMinSourceHeight;
+                if (maxSource < _boxDragStartSourceHeight) maxSource = _boxDragStartSourceHeight;
+                if (_boxDragMinSourceHeight > _boxDragStartSourceHeight) _boxDragMinSourceHeight = _boxDragStartSourceHeight;
+                _boxDragMaxSourceHeight = maxSource;
+            }
+            else
+            {
+                int minWindow = MinimumWindowHeightPx();
+                int minResult = Math.Max(Dpi.S(MinResultHLogical), minWindow - _boxDragStartResultTop - bottomPad);
+                int maxResult = maxForm - _boxDragStartResultTop - bottomPad;
+                if (maxResult < minResult) maxResult = minResult;
+                if (minResult > _boxDragStartResultHeight) minResult = _boxDragStartResultHeight;
+                if (maxResult < _boxDragStartResultHeight) maxResult = _boxDragStartResultHeight;
+                _boxDragMinResultHeight = minResult;
+                _boxDragMaxResultHeight = maxResult;
+            }
+            _hoverBoxDrag = BoxDragKind.None;
+            Cursor = Cursors.SizeNS;
+            Capture = true;
+            Invalidate();
+        }
+
+        private void UpdateBoxDrag(Point screenPoint)
+        {
+            if (_boxDrag == BoxDragKind.None) return;
+            int dy = screenPoint.Y - _boxDragStartScreen.Y;
+            if (_boxDrag == BoxDragKind.Source)
+            {
+                int maxSource = Math.Max(_boxDragMaxSourceHeight, _boxDragStartSourceHeight);
+                int newSource = SnapSourceBoxHeight(_boxDragStartSourceHeight + dy, maxSource);
+                if (newSource < _boxDragMinSourceHeight) newSource = _boxDragMinSourceHeight;
+                if (newSource > maxSource) newSource = maxSource;
+                if (newSource == _sourceBoxHeightOverridePx && _resultBoxHeightOverridePx == _boxDragStartResultHeight &&
+                    _customWidthPx == _boxDragStartWindowWidth) return;
+                int newResultTop = SourceFixedAboveBoxPx() + newSource;
+                int newHeight = newResultTop + _boxDragStartResultHeight + Dpi.S(BottomPadLogical);
+                _customWidthPx = _boxDragStartWindowWidth;
+                _sourceBoxHeightOverridePx = newSource;
+                _resultBoxHeightOverridePx = _boxDragStartResultHeight;
+                _customHeightPx = newHeight;
+                _boxDragChanged = true;
+                ApplyLayout(0);
+                return;
+            }
+            if (_boxDrag == BoxDragKind.Result)
+            {
+                int newResult = _boxDragStartResultHeight + dy;
+                if (newResult < _boxDragMinResultHeight) newResult = _boxDragMinResultHeight;
+                if (newResult > _boxDragMaxResultHeight) newResult = _boxDragMaxResultHeight;
+                if (newResult == _resultBoxHeightOverridePx && _customWidthPx == _boxDragStartWindowWidth &&
+                    _customHeightPx == _boxDragStartResultTop + newResult + Dpi.S(BottomPadLogical)) return;
+                _customWidthPx = _boxDragStartWindowWidth;
+                _resultBoxHeightOverridePx = newResult;
+                _customHeightPx = _boxDragStartResultTop + newResult + Dpi.S(BottomPadLogical);
+                _boxDragChanged = true;
+                ApplyLayout(0);
+            }
+        }
+
+        private void EndBoxDrag()
+        {
+            if (_boxDrag == BoxDragKind.None) return;
+            BoxDragKind kind = _boxDrag;
+            _boxDrag = BoxDragKind.None;
+            if (Capture) Capture = false;
+            Cursor = Cursors.Default;
+            _hoverBoxDrag = BoxDragKind.None;
+            if (!_boxDragChanged)
+            {
+                Invalidate();
+                return;
+            }
+            ApplyLayout(0);
+            ClampToScreen();
+            _resultBoxHeightOverridePx = _resultRect.Height;
+            NotifyGeometryChanged();
+            if (kind == BoxDragKind.Source)
+            {
+                Diag.Info("Source box resized: " + _sourceBoxHeightOverridePx.ToString() + " px (" +
+                          ToLogical(_sourceBoxHeightOverridePx).ToString() + " logical), window=" +
+                          _customWidthPx.ToString() + "x" + _customHeightPx.ToString());
+            }
+            else
+            {
+                Diag.Info("Result box resized: " + _resultRect.Height.ToString() + " px (" +
+                          ToLogical(_resultRect.Height).ToString() + " logical), window=" +
+                          _customWidthPx.ToString() + "x" + _customHeightPx.ToString());
+            }
+            Invalidate();
+        }
+
         private void ResetWindowSize()
         {
             _resizeEdges = ResizeEdges.None;
+            _boxDrag = BoxDragKind.None;
             if (Capture) Capture = false;
             _customWidthPx = 0;
             _customHeightPx = 0;
+            _sourceBoxHeightOverridePx = 0;
+            _resultBoxHeightOverridePx = 0;
+            _hoverBoxDrag = BoxDragKind.None;
             Cursor = Cursors.Default;
             PrepareLayoutForState();
             ClampToScreen();
-            if (_popupSizeChanged != null) _popupSizeChanged(0, 0);
+            if (_popupGeometryChanged != null) _popupGeometryChanged(0, 0, 0, 0);
             Diag.Info("Popup size reset to auto");
         }
 
@@ -1809,7 +2065,7 @@ namespace Zhongyi
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
-            if (!Visible || _pinned || _closingForExit || _resizeEdges != ResizeEdges.None) return;
+            if (!Visible || _pinned || _closingForExit || IsDraggingGeometry) return;
             if ((DateTime.UtcNow - _shownAt).TotalMilliseconds < 300) return;
             HidePopup();
         }
@@ -1829,6 +2085,12 @@ namespace Zhongyi
                     BeginResize(hit, Cursor.Position);
                     return;
                 }
+                BoxDragKind box = HitTestBoxDrag(e.Location);
+                if (box != BoxDragKind.None)
+                {
+                    BeginBoxDrag(box, Cursor.Position);
+                    return;
+                }
                 if (e.Y <= _headerDragHeight)
                 {
                     Chrome.BeginDrag(this);
@@ -1840,6 +2102,13 @@ namespace Zhongyi
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (_boxDrag != BoxDragKind.None)
+            {
+                Cursor = Cursors.SizeNS;
+                UpdateBoxDrag(Cursor.Position);
+                base.OnMouseMove(e);
+                return;
+            }
             if (_resizeEdges != ResizeEdges.None)
             {
                 Cursor = CursorForResize(_resizeEdges);
@@ -1848,12 +2117,27 @@ namespace Zhongyi
                 return;
             }
             ResizeEdges hover = HitTestResize(e.Location);
-            Cursor = CursorForResize(hover);
+            if (hover != ResizeEdges.None)
+            {
+                SetBoxHover(BoxDragKind.None);
+                Cursor = CursorForResize(hover);
+            }
+            else
+            {
+                BoxDragKind boxHover = HitTestBoxDrag(e.Location);
+                SetBoxHover(boxHover);
+                Cursor = boxHover != BoxDragKind.None ? Cursors.SizeNS : Cursors.Default;
+            }
             base.OnMouseMove(e);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
+            if (_boxDrag != BoxDragKind.None && e.Button == MouseButtons.Left)
+            {
+                EndBoxDrag();
+                return;
+            }
             if (_resizeEdges != ResizeEdges.None && e.Button == MouseButtons.Left)
             {
                 EndResize();
@@ -1865,18 +2149,38 @@ namespace Zhongyi
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (_resizeEdges == ResizeEdges.None) Cursor = Cursors.Default;
+            if (!IsDraggingGeometry)
+            {
+                Cursor = Cursors.Default;
+                SetBoxHover(BoxDragKind.None);
+            }
         }
 
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
+            if (_boxDrag != BoxDragKind.None)
+            {
+                if (Capture) return;
+                _boxDrag = BoxDragKind.None;
+                Cursor = Cursors.Default;
+                _hoverBoxDrag = BoxDragKind.None;
+                if (_boxDragChanged)
+                {
+                    _resultBoxHeightOverridePx = _resultRect.Height;
+                    NotifyGeometryChanged();
+                    Diag.Info("Box resize capture lost");
+                }
+                Invalidate();
+                return;
+            }
             if (_resizeEdges == ResizeEdges.None || Capture) return;
             _resizeEdges = ResizeEdges.None;
             Cursor = Cursors.Default;
             if (HasCustomWindowSize)
             {
-                NotifyWindowSizeChanged();
+                _resultBoxHeightOverridePx = _resultRect.Height;
+                NotifyGeometryChanged();
                 Diag.Info("Popup resize capture lost");
             }
         }
@@ -1885,7 +2189,7 @@ namespace Zhongyi
         {
             if (m.Msg == Native.WM_APP_OUTSIDE_CLICK)
             {
-                if (Visible && !_pinned && _resizeEdges == ResizeEdges.None) HidePopup();
+                if (Visible && !_pinned && !IsDraggingGeometry) HidePopup();
                 return;
             }
             base.WndProc(ref m);
@@ -1964,6 +2268,7 @@ namespace Zhongyi
             }
 
             DrawResizeGrip(g);
+            DrawBoxResizeHandles(g);
         }
 
         private void DrawResizeGrip(Graphics g)
@@ -1978,6 +2283,32 @@ namespace Zhongyi
                     g.DrawLine(pen, right - offset, bottom, right, bottom - offset);
                 }
             }
+        }
+
+        private void DrawBoxResizeHandles(Graphics g)
+        {
+            if (ShowSourceInput() && _sourceCardRect.Width > 0)
+            {
+                int cy = _sourceCardRect.Bottom - Dpi.S(SourceBottomPadLogical) / 2;
+                DrawBoxHandle(g, _width / 2, cy,
+                    _boxDrag == BoxDragKind.Source || _hoverBoxDrag == BoxDragKind.Source);
+            }
+            if (_resultBox != null && _resultBox.Visible && _resultRect.Width > 0)
+            {
+                int cy = ClientSize.Height - Dpi.S(10);
+                DrawBoxHandle(g, _width / 2, cy,
+                    _boxDrag == BoxDragKind.Result || _hoverBoxDrag == BoxDragKind.Result);
+            }
+        }
+
+        private void DrawBoxHandle(Graphics g, int centerX, int centerY, bool active)
+        {
+            int w = Dpi.S(BoxHandleWLogical);
+            int h = Dpi.S(BoxHandleHLogical);
+            Color color = active ? Palette.AccentInk : Palette.TextMuted;
+            Drawing.FillRound(g, color,
+                new RectangleF(centerX - w / 2f, centerY - h / 2f, w, h),
+                Dpi.SF(BoxHandleHLogical / 2f));
         }
 
         private void DrawHeader(Graphics g)
@@ -2180,7 +2511,7 @@ namespace Zhongyi
         {
             try
             {
-                if (nCode >= 0 && Visible && !_pinned && !_closingForExit && _resizeEdges == ResizeEdges.None)
+                if (nCode >= 0 && Visible && !_pinned && !_closingForExit && !IsDraggingGeometry)
                 {
                     int message = wParam.ToInt32();
                     if (message == Native.WM_LBUTTONDOWN || message == Native.WM_RBUTTONDOWN ||

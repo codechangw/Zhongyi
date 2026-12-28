@@ -30,6 +30,9 @@ namespace Zhongyi
         // 用户手动调整过的浮窗尺寸（逻辑像素）；0 表示自动适配内容。
         public int PopupWidth = 0;
         public int PopupHeight = 0;
+        // 用户手动调整过的原文框 / 译文框高度（逻辑像素）；0 表示使用默认高度。
+        public int SourceBoxHeight = 0;
+        public int ResultBoxHeight = 0;
         public bool ShowUsage = false;
 
         public static AppSettings CreateDefault()
@@ -53,6 +56,8 @@ namespace Zhongyi
             copy.Theme = Theme;
             copy.PopupWidth = PopupWidth;
             copy.PopupHeight = PopupHeight;
+            copy.SourceBoxHeight = SourceBoxHeight;
+            copy.ResultBoxHeight = ResultBoxHeight;
             copy.ShowUsage = ShowUsage;
             return copy;
         }
@@ -82,6 +87,10 @@ namespace Zhongyi
             if (PopupHeight < 0) PopupHeight = 0;
             if (PopupWidth > 10000) PopupWidth = 10000;
             if (PopupHeight > 10000) PopupHeight = 10000;
+            if (SourceBoxHeight < 0) SourceBoxHeight = 0;
+            if (ResultBoxHeight < 0) ResultBoxHeight = 0;
+            if (SourceBoxHeight > 10000) SourceBoxHeight = 10000;
+            if (ResultBoxHeight > 10000) ResultBoxHeight = 10000;
         }
     }
 
@@ -103,6 +112,8 @@ namespace Zhongyi
         public string Theme { get; set; }
         public int? PopupWidth { get; set; }
         public int? PopupHeight { get; set; }
+        public int? SourceBoxHeight { get; set; }
+        public int? ResultBoxHeight { get; set; }
         public bool? ShowUsage { get; set; }
     }
 
@@ -188,6 +199,8 @@ namespace Zhongyi
                         settings.AutoStart = dto.AutoStart;
                         if (dto.PopupWidth.HasValue) settings.PopupWidth = dto.PopupWidth.Value;
                         if (dto.PopupHeight.HasValue) settings.PopupHeight = dto.PopupHeight.Value;
+                        if (dto.SourceBoxHeight.HasValue) settings.SourceBoxHeight = dto.SourceBoxHeight.Value;
+                        if (dto.ResultBoxHeight.HasValue) settings.ResultBoxHeight = dto.ResultBoxHeight.Value;
                         if (dto.ShowUsage.HasValue) settings.ShowUsage = dto.ShowUsage.Value;
                     }
                 }
@@ -216,7 +229,7 @@ namespace Zhongyi
         {
             settings.Normalize();
             SettingsDto dto = new SettingsDto();
-            dto.Version = 6;
+            dto.Version = 7;
             dto.ApiKeyProtected = string.IsNullOrEmpty(settings.ApiKey) ? string.Empty : Protect(settings.ApiKey);
             dto.BaseUrl = settings.BaseUrl;
             dto.Model = settings.Model;
@@ -230,6 +243,8 @@ namespace Zhongyi
             dto.Theme = settings.Theme;
             dto.PopupWidth = settings.PopupWidth;
             dto.PopupHeight = settings.PopupHeight;
+            dto.SourceBoxHeight = settings.SourceBoxHeight;
+            dto.ResultBoxHeight = settings.ResultBoxHeight;
             dto.ShowUsage = settings.ShowUsage;
 
             JavaScriptSerializer serializer = new JavaScriptSerializer();

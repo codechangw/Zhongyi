@@ -864,27 +864,34 @@ namespace Zhongyi
             if (_popup == null || _popup.IsDisposed)
             {
                 _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten, OpenManualInput,
-                    OnPopupSizeChanged, _settings.PopupWidth, _settings.PopupHeight, _translationCache);
+                    OnPopupGeometryChanged, _settings.PopupWidth, _settings.PopupHeight, _translationCache,
+                    _settings.SourceBoxHeight, _settings.ResultBoxHeight);
             }
             return _popup;
         }
 
-        private void OnPopupSizeChanged(int widthLogical, int heightLogical)
+        private void OnPopupGeometryChanged(int widthLogical, int heightLogical, int sourceBoxLogical, int resultBoxLogical)
         {
             if (_settings == null) return;
             int width = Math.Max(0, widthLogical);
             int height = Math.Max(0, heightLogical);
-            if (_settings.PopupWidth == width && _settings.PopupHeight == height) return;
+            int sourceBox = Math.Max(0, sourceBoxLogical);
+            int resultBox = Math.Max(0, resultBoxLogical);
+            if (_settings.PopupWidth == width && _settings.PopupHeight == height &&
+                _settings.SourceBoxHeight == sourceBox && _settings.ResultBoxHeight == resultBox) return;
             _settings.PopupWidth = width;
             _settings.PopupHeight = height;
+            _settings.SourceBoxHeight = sourceBox;
+            _settings.ResultBoxHeight = resultBox;
             try
             {
                 SettingsStore.Save(_settings);
-                Diag.Info("Popup size saved: " + width.ToString() + "x" + height.ToString());
+                Diag.Info("Popup geometry saved: " + width.ToString() + "x" + height.ToString() +
+                          ", sourceBox=" + sourceBox.ToString() + ", resultBox=" + resultBox.ToString());
             }
             catch (Exception ex)
             {
-                Diag.WarnException("Unable to save popup size", ex);
+                Diag.WarnException("Unable to save popup geometry", ex);
             }
         }
 

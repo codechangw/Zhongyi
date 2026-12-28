@@ -168,7 +168,10 @@ namespace Zhongyi
                               " triggerHotkey=" + Safe(settings.TriggerHotkey));
             sb.AppendLine("followSelection=" + settings.FollowSelection.ToString() +
                 " explainSelection=" + settings.ExplainSelection.ToString() +
-                " showUsage=" + settings.ShowUsage.ToString());
+                " showUsage=" + settings.ShowUsage.ToString() +
+                " popupSize=" + settings.PopupWidth.ToString() + "x" + settings.PopupHeight.ToString() +
+                " sourceBoxHeight=" + settings.SourceBoxHeight.ToString() +
+                " resultBoxHeight=" + settings.ResultBoxHeight.ToString());
                 sb.AppendLine("hotkey=" + (string.IsNullOrEmpty(settings.Hotkey) ? "(none)" : Safe(settings.Hotkey)));
                 sb.AppendLine("autoStart=" + settings.AutoStart.ToString() + " theme=" + Safe(settings.Theme));
                 sb.AppendLine("apiKeyConfigured=" + (!string.IsNullOrEmpty(settings.ApiKey)).ToString());
