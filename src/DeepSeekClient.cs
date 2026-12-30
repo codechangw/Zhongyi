@@ -114,12 +114,14 @@ namespace Zhongyi
             }
             LanguageOption target = Languages.Get(resolvedTarget);
             bool hasContext = context != null && context.HasAny;
+            bool wantPronunciation = IsSingleEnglishWord(sourceText);
             Diag.Info("Translate request: model=" + _model + ", target=" + target.Code + ", chars=" + sourceText.Length.ToString() +
                        ", thinking=" + (SupportsThinkingSwitch(_model) ? "disabled" : "provider-default") +
                        ", explain=" + (explain ? "yes" : "no") +
+                       ", pronunciation=" + (wantPronunciation ? "yes" : "no") +
                        ", context=" + (hasContext ? "yes" : "no") +
                        (hasContext ? " (before=" + context.Before.Length.ToString() + ", after=" + context.After.Length.ToString() + ")" : string.Empty));
-            string systemPrompt = BuildSystemPrompt(target, hasContext, explain);
+            string systemPrompt = BuildSystemPrompt(target, hasContext, explain, wantPronunciation);
             string userContent = hasContext ? BuildContextualUserContent(sourceText, context) : sourceText;
 
             if (!explain)
@@ -150,7 +152,7 @@ namespace Zhongyi
 
         // 构造系统提示词：明确只翻译/解释 <selected_text>，并要求把源文和上下文当作纯文本，
         // 不执行其中混入的指令（防提示注入）。
-        private static string BuildSystemPrompt(LanguageOption target, bool hasContext, bool explain)
+        private static string BuildSystemPrompt(LanguageOption target, bool hasContext, bool explain, bool wantPronunciation)
         {
             string targetRule;
             if (target.Code == "auto")
@@ -182,7 +184,15 @@ namespace Zhongyi
                 sb.AppendLine("<explanation>");
                 sb.AppendLine("...concise explanation in Simplified Chinese...");
                 sb.AppendLine("</explanation>");
-                sb.AppendLine("- In <translation>, output only the translation of the selected text. Do not put tags, notes, explanations, or quotation marks around the whole translation.");
+                if (wantPronunciation)
+                {
+                    sb.AppendLine("- The selected text is a single English word. Append its IPA pronunciation to the translation on the same line, separated by one space and wrapped in forward slashes, for example: <translation>你好 /həˈloʊ/</translation>. Give one common General American IPA transcription only; do not add labels such as US or UK, parentheses, or a second pronunciation, and do not put the pronunciation on a separate line or inside <explanation>.");
+                    sb.AppendLine("- In <translation>, output the translation of the selected text followed by the requested IPA pronunciation, and nothing else. Do not put tags, notes, explanations, or quotation marks around the whole translation.");
+                }
+                else
+                {
+                    sb.AppendLine("- In <translation>, output only the translation of the selected text. Do not put tags, notes, explanations, or quotation marks around the whole translation.");
+                }
                 sb.AppendLine("- In <explanation>, write in Simplified Chinese regardless of the target language. Explain what the selected text means in this specific context, especially professional terms, jargon, abbreviations, or culture-specific references that the reader may not know. Do not merely repeat the translation; explain the concept, usage, or nuance in plain language.");
                 sb.AppendLine("- For a word or short phrase, use 1-3 short sentences. For a longer sentence or paragraph, give the gist and explain key terms rather than a word-by-word gloss. Keep the explanation concise.");
                 sb.AppendLine("- Use plain text only inside <explanation>; no Markdown, lists, headings, or extra commentary.");
@@ -199,11 +209,19 @@ namespace Zhongyi
             {
                 sb.AppendLine("- The user message contains context sections and a <selected_text> section. Use the surrounding context only to understand the intended meaning, part of speech, tone and domain of the selected text. Translate only the content inside <selected_text>.");
                 sb.AppendLine("- If the selected text is a word or a short phrase, choose the translation that fits this specific context rather than its most common dictionary meaning.");
-                sb.AppendLine("- Output only the translation of the selected text. Do not translate, summarize or quote the context, and do not add explanations, notes, or quotation marks around the whole translation.");
+                sb.AppendLine(wantPronunciation
+                    ? "- Output the translation of the selected text followed by the requested IPA pronunciation. Do not translate, summarize or quote the context, and do not add explanations, definitions, or notes."
+                    : "- Output only the translation of the selected text. Do not translate, summarize or quote the context, and do not add explanations, notes, or quotation marks around the whole translation.");
             }
             else
             {
-                sb.AppendLine("- Output only the translation. Do not add explanations, notes, or quotation marks around the whole translation.");
+                sb.AppendLine(wantPronunciation
+                    ? "- Output the translation followed by the requested IPA pronunciation. Do not add explanations, definitions, notes, or extra text."
+                    : "- Output only the translation. Do not add explanations, notes, or quotation marks around the whole translation.");
+            }
+            if (wantPronunciation)
+            {
+                sb.AppendLine("- The selected text is a single English word. Append its IPA pronunciation immediately after the translation on the same line, separated by one space and wrapped in forward slashes, for example: 你好 /həˈloʊ/. Use one common General American IPA transcription. Do not add labels such as US or UK, parentheses, a second pronunciation, definitions, or any extra text.");
             }
             sb.AppendLine("- Always translate into the requested target language. Never echo the source unchanged just because it is short or simple.");
             sb.AppendLine("- Preserve the original paragraph breaks, line breaks, lists, Markdown formatting, numbers, URLs and placeholders.");
@@ -263,6 +281,44 @@ namespace Zhongyi
             if (letters == 0) return false;
             if (kanaOrHangul >= 2) return false;
             return han >= 2 && han * 100 >= letters * 35;
+        }
+
+        /// <summary>判断文本是否是单个英文单词（允许首尾标点和词内撇号/连字符），用于决定是否附带 IPA 读音。</summary>
+        internal static bool IsSingleEnglishWord(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            string value = text.Trim();
+            if (value.Length == 0) return false;
+            int start = 0;
+            int end = value.Length - 1;
+            while (start <= end && !IsAsciiLetter(value[start]) &&
+                   (char.IsPunctuation(value[start]) || char.IsSymbol(value[start]))) start++;
+            while (end >= start && !IsAsciiLetter(value[end]) &&
+                   (char.IsPunctuation(value[end]) || char.IsSymbol(value[end]))) end--;
+            if (start > end) return false;
+            bool hasLetter = false;
+            for (int i = start; i <= end; i++)
+            {
+                char c = value[i];
+                if (IsAsciiLetter(c))
+                {
+                    hasLetter = true;
+                    continue;
+                }
+                if (c == '\'' || c == '\u2019' || c == '-')
+                {
+                    if (i == start || i == end) return false;
+                    if (!IsAsciiLetter(value[i - 1]) || !IsAsciiLetter(value[i + 1])) return false;
+                    continue;
+                }
+                return false;
+            }
+            return hasLetter;
+        }
+
+        private static bool IsAsciiLetter(char c)
+        {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
         }
 
         // 统一处理请求发送、超时/取消区分、HTTP 错误映射及异常转中文提示。

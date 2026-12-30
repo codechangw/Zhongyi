@@ -753,12 +753,12 @@ namespace Zhongyi
             Invalidate();
         }
 
-        // 结果区展示文本：译文与解释之间用【解释】分隔，供用户自行选中复制解释。
+        // 结果区展示文本：译文与解释之间空一行；【解释】标题和解释正文在同一行，方便连着阅读。
         private string BuildResultDisplayText()
         {
             if (string.IsNullOrEmpty(_explanation)) return _translation;
-            if (string.IsNullOrEmpty(_translation)) return ExplanationHeading + "\n" + _explanation;
-            return _translation + "\n\n" + ExplanationHeading + "\n" + _explanation;
+            if (string.IsNullOrEmpty(_translation)) return ExplanationHeading + _explanation;
+            return _translation + "\n\n" + ExplanationHeading + _explanation;
         }
 
         // 译文/解释两个回调分别把增量追加到结果区；仅在 cts 仍是当前请求时更新界面。
@@ -787,7 +787,7 @@ namespace Zhongyi
                         if (!_explanationHeaderAppended)
                         {
                             if (_resultBox.TextLength > 0) _resultBox.AppendText("\n\n");
-                            _resultBox.AppendText(ExplanationHeading + "\n");
+                            _resultBox.AppendText(ExplanationHeading);
                             _explanationHeaderAppended = true;
                             _explanation = string.Empty;
                             _statusText = "正在生成解释…";
