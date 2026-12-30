@@ -79,14 +79,12 @@ namespace Zhongyi
 
         private readonly Action _openSettings;
         private readonly Action _clipboardWritten;
-        private readonly Action _openManualInput;
         private readonly Action<int, int, int, int> _popupGeometryChanged;
         private readonly TranslationCache _translationCache;
         private readonly ToolTip _tips;
         private readonly System.Windows.Forms.Timer _dotsTimer;
         private readonly System.Windows.Forms.Timer _copyFeedbackTimer;
         private readonly ThemeButton _pinButton;
-        private readonly ThemeButton _manualButton;
         private readonly ThemeButton _settingsButton;
         private readonly ThemeButton _closeButton;
         private readonly ThemeButton _translateButton;
@@ -190,14 +188,13 @@ namespace Zhongyi
             Native.SendMessage(box.Handle, Native.EM_SETMARGINS, (IntPtr)Native.EC_RIGHTMARGIN, (IntPtr)(margin << 16));
         }
 
-        public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten, Action openManualInput = null,
+        public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten,
             Action<int, int, int, int> popupGeometryChanged = null, int savedWidthLogical = 0, int savedHeightLogical = 0,
             TranslationCache translationCache = null, int savedSourceHeightLogical = 0, int savedResultHeightLogical = 0)
             : base(palette, 14, true)
         {
             _openSettings = openSettings;
             _clipboardWritten = clipboardWritten;
-            _openManualInput = openManualInput;
             _popupGeometryChanged = popupGeometryChanged;
             _translationCache = translationCache ?? new TranslationCache();
             if (savedWidthLogical > 0 && savedHeightLogical > 0)
@@ -241,16 +238,6 @@ namespace Zhongyi
             _pinButton.AccessibleName = "固定窗口（新内容不移动）";
             _pinButton.TabStop = false;
             _pinButton.Click += PinClicked;
-
-            _manualButton = new ThemeButton(palette, palette.Surface, ButtonKind.Ghost);
-            _manualButton.IconOnly = true;
-            _manualButton.Glyph = Glyphs.Add;
-            _manualButton.GlyphSize = 15f;
-            _manualButton.CornerRadius = 9f;
-            _manualButton.Text = "手动输入翻译";
-            _manualButton.AccessibleName = "手动输入翻译";
-            _manualButton.TabStop = false;
-            _manualButton.Click += ManualInputClicked;
 
             _settingsButton = new ThemeButton(palette, palette.Surface, ButtonKind.Ghost);
             _settingsButton.IconOnly = true;
@@ -358,7 +345,6 @@ namespace Zhongyi
             Controls.Add(_resultBox);
             Controls.Add(_scrollOverlay);
             Controls.Add(_pinButton);
-            Controls.Add(_manualButton);
             Controls.Add(_settingsButton);
             Controls.Add(_closeButton);
             Controls.Add(_translateButton);
@@ -369,7 +355,6 @@ namespace Zhongyi
             _copySourceButton.BringToFront();
 
             _tips.SetToolTip(_pinButton, "固定窗口（新内容不移动）");
-            _tips.SetToolTip(_manualButton, "手动输入翻译");
             _tips.SetToolTip(_settingsButton, "设置");
             _tips.SetToolTip(_closeButton, "关闭");
             _tips.SetToolTip(_translateButton, "翻译（Ctrl+Enter）");
@@ -995,16 +980,6 @@ namespace Zhongyi
             TranslateFromInput();
         }
 
-        private void ManualInputClicked(object sender, EventArgs e)
-        {
-            if (_openManualInput != null)
-            {
-                _openManualInput();
-                return;
-            }
-            PresentManual(_settings, true);
-        }
-
         // 主动重新翻译：绕过缓存；若原文相对采集上下文时已变化，则丢弃旧上下文。
         private void TranslateFromInput()
         {
@@ -1553,8 +1528,7 @@ namespace Zhongyi
             int gap = Dpi.S(4);
             _closeButton.SetBounds(_width - padX - headerButton, headerButtonY, headerButton, headerButton);
             _settingsButton.SetBounds(_closeButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
-            _manualButton.SetBounds(_settingsButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
-            _pinButton.SetBounds(_manualButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
+            _pinButton.SetBounds(_settingsButton.Left - gap - headerButton, headerButtonY, headerButton, headerButton);
 
             int captionControlH = Dpi.S(CaptionControlHLogical);
             int captionControlY = _captionTop + (captionRowHeight - captionControlH) / 2;

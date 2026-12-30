@@ -863,7 +863,7 @@ namespace Zhongyi
         {
             if (_popup == null || _popup.IsDisposed)
             {
-                _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten, OpenManualInput,
+                _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten,
                     OnPopupGeometryChanged, _settings.PopupWidth, _settings.PopupHeight, _translationCache,
                     _settings.SourceBoxHeight, _settings.ResultBoxHeight);
             }

@@ -20,7 +20,6 @@ namespace Zhongyi
         public const string Error = "\uE783";
         public const string Info = "\uE946";
         public const string Globe = "\uE774";
-        public const string Add = "\uE710";
         public const string Edit = "\uE70F";
     }
 
