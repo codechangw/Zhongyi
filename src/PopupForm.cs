@@ -190,7 +190,9 @@ namespace Zhongyi
 
         public PopupForm(Palette palette, Icon appIcon, Action openSettings, Action clipboardWritten,
             Action<int, int, int, int> popupGeometryChanged = null, int savedWidthLogical = 0, int savedHeightLogical = 0,
-            TranslationCache translationCache = null, int savedSourceHeightLogical = 0, int savedResultHeightLogical = 0)
+            TranslationCache translationCache = null, int savedSourceHeightLogical = 0, int savedResultHeightLogical = 0,
+            string sourceFontFamily = null, float sourceFontSize = 0f,
+            string resultFontFamily = null, float resultFontSize = 0f)
             : base(palette, 14, true)
         {
             _openSettings = openSettings;
@@ -217,7 +219,10 @@ namespace Zhongyi
             _titleFont = Ui.Body(15.5f, FontStyle.Bold);
             _targetFont = Ui.Body(12.5f);
             _captionFont = Ui.Body(11.5f, FontStyle.Bold);
-            _sourceFont = Ui.Body(13f);
+            _sourceFont = Ui.Get(
+                AppFonts.ResolveFamily(sourceFontFamily, AppFonts.DefaultFamily),
+                AppFonts.NormalizeSize(sourceFontSize, AppFonts.DefaultSourceSize),
+                FontStyle.Regular);
             _statusFont = Ui.Body(11.5f);
             _loadingFont = Ui.Body(13f);
             _errorFont = Ui.Body(12.5f);
@@ -323,7 +328,10 @@ namespace Zhongyi
             _resultBox.BorderStyle = BorderStyle.None;
             _resultBox.BackColor = palette.Surface;
             _resultBox.ForeColor = palette.Text;
-            _resultBox.Font = Ui.Body(15.5f);
+            _resultBox.Font = Ui.Get(
+                AppFonts.ResolveFamily(resultFontFamily, AppFonts.DefaultFamily),
+                AppFonts.NormalizeSize(resultFontSize, AppFonts.DefaultResultSize),
+                FontStyle.Regular);
             _resultBox.ReadOnly = true;
             _resultBox.DetectUrls = false;
             _resultBox.HideSelection = false;

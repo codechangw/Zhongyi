@@ -86,38 +86,6 @@ namespace Zhongyi
             }
         }
 
-        private sealed class ThemeColorTable : ProfessionalColorTable
-        {
-            private readonly Palette _p;
-
-            public ThemeColorTable(Palette palette)
-            {
-                _p = palette;
-                UseSystemColors = false;
-            }
-
-            public override Color ToolStripDropDownBackground { get { return _p.Surface; } }
-            public override Color MenuBorder { get { return _p.BorderStrong; } }
-            public override Color MenuItemBorder { get { return _p.AccentSoft; } }
-            public override Color MenuItemSelected { get { return _p.AccentSoft; } }
-            public override Color MenuItemSelectedGradientBegin { get { return _p.AccentSoft; } }
-            public override Color MenuItemSelectedGradientEnd { get { return _p.AccentSoft; } }
-            public override Color MenuItemPressedGradientBegin { get { return _p.SurfaceHover; } }
-            public override Color MenuItemPressedGradientMiddle { get { return _p.SurfaceHover; } }
-            public override Color MenuItemPressedGradientEnd { get { return _p.SurfaceHover; } }
-            public override Color ImageMarginGradientBegin { get { return _p.Surface; } }
-            public override Color ImageMarginGradientMiddle { get { return _p.Surface; } }
-            public override Color ImageMarginGradientEnd { get { return _p.Surface; } }
-            public override Color ImageMarginRevealedGradientBegin { get { return _p.Surface; } }
-            public override Color ImageMarginRevealedGradientMiddle { get { return _p.Surface; } }
-            public override Color ImageMarginRevealedGradientEnd { get { return _p.Surface; } }
-            public override Color SeparatorDark { get { return _p.Border; } }
-            public override Color SeparatorLight { get { return _p.Border; } }
-            public override Color CheckBackground { get { return _p.AccentSoft; } }
-            public override Color CheckPressedBackground { get { return _p.AccentSoft; } }
-            public override Color CheckSelectedBackground { get { return _p.AccentSoft; } }
-        }
-
         private readonly bool _openSettingsOnStartup;
         private readonly int _currentPid;
         private readonly MessageWindow _window;
@@ -721,11 +689,19 @@ namespace Zhongyi
 
             Palette resolved = Themes.Resolve(_settings.Theme);
             bool paletteChanged = !ReferenceEquals(resolved, _palette);
+            bool fontChanged = !string.Equals(previous.SourceFontFamily, _settings.SourceFontFamily, StringComparison.Ordinal) ||
+                               previous.SourceFontSize != _settings.SourceFontSize ||
+                               !string.Equals(previous.ResultFontFamily, _settings.ResultFontFamily, StringComparison.Ordinal) ||
+                               previous.ResultFontSize != _settings.ResultFontSize;
             if (paletteChanged)
             {
                 _palette = resolved;
                 DisposePopup();
                 RebuildTrayMenu();
+            }
+            else if (fontChanged)
+            {
+                DisposePopup();
             }
             else
             {
@@ -742,6 +718,8 @@ namespace Zhongyi
                       ", hotkey=" + (string.IsNullOrEmpty(_settings.Hotkey) ? "(none)" : _settings.Hotkey) +
                       ", autoStart=" + _settings.AutoStart.ToString() +
                       ", theme=" + _settings.Theme +
+                      ", sourceFont=" + _settings.SourceFontFamily + "/" + AppFonts.FormatSize(_settings.SourceFontSize) +
+                      ", resultFont=" + _settings.ResultFontFamily + "/" + AppFonts.FormatSize(_settings.ResultFontSize) +
                       ", hasKey=" + (!string.IsNullOrEmpty(_settings.ApiKey)).ToString());
 
             if (string.IsNullOrEmpty(previous.ApiKey) && !string.IsNullOrEmpty(_settings.ApiKey))
@@ -865,7 +843,9 @@ namespace Zhongyi
             {
                 _popup = new PopupForm(_palette, _appIcon, OpenSettings, OnClipboardWritten,
                     OnPopupGeometryChanged, _settings.PopupWidth, _settings.PopupHeight, _translationCache,
-                    _settings.SourceBoxHeight, _settings.ResultBoxHeight);
+                    _settings.SourceBoxHeight, _settings.ResultBoxHeight,
+                    _settings.SourceFontFamily, _settings.SourceFontSize,
+                    _settings.ResultFontFamily, _settings.ResultFontSize);
             }
             return _popup;
         }

@@ -174,6 +174,8 @@ namespace Zhongyi
                 " resultBoxHeight=" + settings.ResultBoxHeight.ToString());
                 sb.AppendLine("hotkey=" + (string.IsNullOrEmpty(settings.Hotkey) ? "(none)" : Safe(settings.Hotkey)));
                 sb.AppendLine("autoStart=" + settings.AutoStart.ToString() + " theme=" + Safe(settings.Theme));
+                sb.AppendLine("sourceFont=" + Safe(settings.SourceFontFamily) + " " + AppFonts.FormatSize(settings.SourceFontSize) +
+                              " resultFont=" + Safe(settings.ResultFontFamily) + " " + AppFonts.FormatSize(settings.ResultFontSize));
                 sb.AppendLine("apiKeyConfigured=" + (!string.IsNullOrEmpty(settings.ApiKey)).ToString());
             }
             sb.AppendLine();

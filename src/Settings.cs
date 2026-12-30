@@ -34,6 +34,11 @@ namespace Zhongyi
         public int SourceBoxHeight = 0;
         public int ResultBoxHeight = 0;
         public bool ShowUsage = false;
+        // 原文框 / 译文框的字体家族与字号（逻辑像素，随系统 DPI 缩放）。
+        public string SourceFontFamily = AppFonts.DefaultFamily;
+        public float SourceFontSize = AppFonts.DefaultSourceSize;
+        public string ResultFontFamily = AppFonts.DefaultFamily;
+        public float ResultFontSize = AppFonts.DefaultResultSize;
 
         public static AppSettings CreateDefault()
         {
@@ -59,6 +64,10 @@ namespace Zhongyi
             copy.SourceBoxHeight = SourceBoxHeight;
             copy.ResultBoxHeight = ResultBoxHeight;
             copy.ShowUsage = ShowUsage;
+            copy.SourceFontFamily = SourceFontFamily;
+            copy.SourceFontSize = SourceFontSize;
+            copy.ResultFontFamily = ResultFontFamily;
+            copy.ResultFontSize = ResultFontSize;
             return copy;
         }
 
@@ -91,6 +100,10 @@ namespace Zhongyi
             if (ResultBoxHeight < 0) ResultBoxHeight = 0;
             if (SourceBoxHeight > 10000) SourceBoxHeight = 10000;
             if (ResultBoxHeight > 10000) ResultBoxHeight = 10000;
+            SourceFontFamily = AppFonts.ResolveFamily(SourceFontFamily, AppFonts.DefaultFamily);
+            ResultFontFamily = AppFonts.ResolveFamily(ResultFontFamily, AppFonts.DefaultFamily);
+            SourceFontSize = AppFonts.NormalizeSize(SourceFontSize, AppFonts.DefaultSourceSize);
+            ResultFontSize = AppFonts.NormalizeSize(ResultFontSize, AppFonts.DefaultResultSize);
         }
     }
 
@@ -115,6 +128,10 @@ namespace Zhongyi
         public int? SourceBoxHeight { get; set; }
         public int? ResultBoxHeight { get; set; }
         public bool? ShowUsage { get; set; }
+        public string SourceFontFamily { get; set; }
+        public float? SourceFontSize { get; set; }
+        public string ResultFontFamily { get; set; }
+        public float? ResultFontSize { get; set; }
     }
 
     /// <summary>管理 settings.json 与诊断日志所在的本地数据目录，以及 API Key 的 DPAPI 加解密。</summary>
@@ -202,6 +219,10 @@ namespace Zhongyi
                         if (dto.SourceBoxHeight.HasValue) settings.SourceBoxHeight = dto.SourceBoxHeight.Value;
                         if (dto.ResultBoxHeight.HasValue) settings.ResultBoxHeight = dto.ResultBoxHeight.Value;
                         if (dto.ShowUsage.HasValue) settings.ShowUsage = dto.ShowUsage.Value;
+                        if (!string.IsNullOrEmpty(dto.SourceFontFamily)) settings.SourceFontFamily = dto.SourceFontFamily;
+                        if (dto.SourceFontSize.HasValue) settings.SourceFontSize = dto.SourceFontSize.Value;
+                        if (!string.IsNullOrEmpty(dto.ResultFontFamily)) settings.ResultFontFamily = dto.ResultFontFamily;
+                        if (dto.ResultFontSize.HasValue) settings.ResultFontSize = dto.ResultFontSize.Value;
                     }
                 }
             }
@@ -229,7 +250,7 @@ namespace Zhongyi
         {
             settings.Normalize();
             SettingsDto dto = new SettingsDto();
-            dto.Version = 7;
+            dto.Version = 8;
             dto.ApiKeyProtected = string.IsNullOrEmpty(settings.ApiKey) ? string.Empty : Protect(settings.ApiKey);
             dto.BaseUrl = settings.BaseUrl;
             dto.Model = settings.Model;
@@ -246,6 +267,10 @@ namespace Zhongyi
             dto.SourceBoxHeight = settings.SourceBoxHeight;
             dto.ResultBoxHeight = settings.ResultBoxHeight;
             dto.ShowUsage = settings.ShowUsage;
+            dto.SourceFontFamily = settings.SourceFontFamily;
+            dto.SourceFontSize = settings.SourceFontSize;
+            dto.ResultFontFamily = settings.ResultFontFamily;
+            dto.ResultFontSize = settings.ResultFontSize;
 
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             string json = serializer.Serialize(dto);

@@ -15,7 +15,7 @@ namespace Zhongyi
         private const int LogicalWidth = 540;
         private const int HeaderHLogical = 78;
         private const int FooterHLogical = 86;
-        private const int ContentHLogical = 540;
+        private const int ContentHLogical = 668;
         private const int XLeft = 28;
         private const int XRight = 512;
         private const int ContentWidth = 484;
@@ -67,9 +67,18 @@ namespace Zhongyi
         private const int HotkeyHintW = 154;
         private const int HotkeyHintH = 32;
         private const int Sec3Y = 394;
-        private const int ThemeY = 416;
-        private const int AutoStartY = 464;
-        private const int InfoY = 508;
+        private const int FontRow1Y = 420;
+        private const int FontRow2Y = 462;
+        private const int FontFamilyX = 104;
+        private const int FontFamilyW = 250;
+        private const int FontSizeLabelX = 366;
+        private const int FontSizeX = 408;
+        private const int FontSizeW = 104;
+        private const int FontRowH = 32;
+        private const int Sec4Y = 522;
+        private const int ThemeY = 546;
+        private const int AutoStartY = 594;
+        private const int InfoY = 638;
         private const int InfoH = 18;
 
         private static readonly string[] ThemeCodes = new string[] { "system", "light", "dark" };
@@ -94,6 +103,10 @@ namespace Zhongyi
         private readonly ThemedCheckBox _showUsageCheck;
         private readonly ThemedCheckBox _autoStartCheck;
         private readonly HotkeyField _hotkeyField;
+        private readonly ThemeDropDown _sourceFontDropDown;
+        private readonly ThemeDropDown _sourceSizeDropDown;
+        private readonly ThemeDropDown _resultFontDropDown;
+        private readonly ThemeDropDown _resultSizeDropDown;
         private readonly Dictionary<string, ThemeButton> _targetChips = new Dictionary<string, ThemeButton>();
         private readonly Dictionary<string, ThemeButton> _themeChips = new Dictionary<string, ThemeButton>();
 
@@ -263,6 +276,22 @@ namespace Zhongyi
             _contentPanel.Controls.Add(_hotkeyField);
             _tips.SetToolTip(_hotkeyField, "点击后按下组合键；Backspace 清除");
 
+            // --- Source / result fonts -------------------------------------
+            string sourceFamily = AppFonts.ResolveFamily(_initial.SourceFontFamily, AppFonts.DefaultFamily);
+            string resultFamily = AppFonts.ResolveFamily(_initial.ResultFontFamily, AppFonts.DefaultFamily);
+            float sourceSize = AppFonts.NormalizeSize(_initial.SourceFontSize, AppFonts.DefaultSourceSize);
+            float resultSize = AppFonts.NormalizeSize(_initial.ResultFontSize, AppFonts.DefaultResultSize);
+            string[] familyItems = AppFonts.WithCurrent(AppFonts.GetCommonFamilies(), sourceFamily);
+            familyItems = AppFonts.WithCurrent(familyItems, resultFamily);
+            _sourceFontDropDown = CreateDropDown("原文字体", familyItems, sourceFamily,
+                FontFamilyX, FontRow1Y, FontFamilyW, FontRowH, "原文框使用的字体");
+            _sourceSizeDropDown = CreateDropDown("原文字号", AppFonts.GetSizeChoices(sourceSize), AppFonts.FormatSize(sourceSize),
+                FontSizeX, FontRow1Y, FontSizeW, FontRowH, "原文框使用的字号（逻辑像素，随系统 DPI 缩放）");
+            _resultFontDropDown = CreateDropDown("译文字体", familyItems, resultFamily,
+                FontFamilyX, FontRow2Y, FontFamilyW, FontRowH, "译文框使用的字体");
+            _resultSizeDropDown = CreateDropDown("译文字号", AppFonts.GetSizeChoices(resultSize), AppFonts.FormatSize(resultSize),
+                FontSizeX, FontRow2Y, FontSizeW, FontRowH, "译文框使用的字号（逻辑像素，随系统 DPI 缩放）");
+
             // --- Appearance & startup --------------------------------------
             AddThemeChips();
 
@@ -340,6 +369,10 @@ namespace Zhongyi
             _explainCheck.TabIndex = order++;
             _showUsageCheck.TabIndex = order++;
             _hotkeyField.TabIndex = order++;
+            _sourceFontDropDown.TabIndex = order++;
+            _sourceSizeDropDown.TabIndex = order++;
+            _resultFontDropDown.TabIndex = order++;
+            _resultSizeDropDown.TabIndex = order++;
             for (int i = 0; i < ThemeCodes.Length; i++)
             {
                 ThemeButton button;
@@ -418,6 +451,19 @@ namespace Zhongyi
             button.CornerRadius = 16f;
             button.TabStop = true;
             return button;
+        }
+
+        private ThemeDropDown CreateDropDown(string accessibleName, string[] items, string selected,
+            int x, int y, int w, int h, string toolTip)
+        {
+            ThemeDropDown field = new ThemeDropDown(Palette, Palette.Window);
+            field.AccessibleName = accessibleName;
+            field.SetItems(items, selected);
+            field.Bounds = ContentRect(x, y, w, h);
+            field.SelectedIndexChanged += GeneralControlChanged;
+            _contentPanel.Controls.Add(field);
+            _tips.SetToolTip(field, toolTip);
+            return field;
         }
 
         private void RefreshTargetChips()
@@ -507,7 +553,13 @@ namespace Zhongyi
             TextRenderer.DrawText(g, "点击后按下组合键\nBackspace 清除", _hintFont, hintRect, Palette.TextMuted,
                 Drawing.Wrapped | TextFormatFlags.EndEllipsis);
 
-            DrawSection(g, Dpi.S(Sec3Y) + offsetY, "外观与启动", offsetX);
+            DrawSection(g, Dpi.S(Sec3Y) + offsetY, "字体", offsetX);
+            DrawLabel(g, Dpi.S(XLeft) + offsetX, Dpi.S(FontRow1Y) + offsetY, "原文", _labelFont, Palette.TextSecondary, FontRowH);
+            DrawLabel(g, Dpi.S(FontSizeLabelX) + offsetX, Dpi.S(FontRow1Y) + offsetY, "字号", _labelFont, Palette.TextSecondary, FontRowH);
+            DrawLabel(g, Dpi.S(XLeft) + offsetX, Dpi.S(FontRow2Y) + offsetY, "译文", _labelFont, Palette.TextSecondary, FontRowH);
+            DrawLabel(g, Dpi.S(FontSizeLabelX) + offsetX, Dpi.S(FontRow2Y) + offsetY, "字号", _labelFont, Palette.TextSecondary, FontRowH);
+
+            DrawSection(g, Dpi.S(Sec4Y) + offsetY, "外观与启动", offsetX);
             DrawLabel(g, Dpi.S(XLeft) + offsetX, Dpi.S(ThemeY) + offsetY, "主题", _labelFont, Palette.TextSecondary, ChipsH);
 
             Rectangle infoRect = new Rectangle(Dpi.S(XLeft) + offsetX, Dpi.S(InfoY) + offsetY, Dpi.S(ContentWidth), Dpi.S(InfoH));
@@ -866,6 +918,10 @@ namespace Zhongyi
             next.Hotkey = hotkey;
             next.AutoStart = _autoStartCheck.Checked;
             next.Theme = _themeMode;
+            next.SourceFontFamily = _sourceFontDropDown.SelectedItem;
+            next.SourceFontSize = AppFonts.ParseSize(_sourceSizeDropDown.SelectedItem, AppFonts.DefaultSourceSize);
+            next.ResultFontFamily = _resultFontDropDown.SelectedItem;
+            next.ResultFontSize = AppFonts.ParseSize(_resultSizeDropDown.SelectedItem, AppFonts.DefaultResultSize);
             next.Normalize();
 
             string error = null;

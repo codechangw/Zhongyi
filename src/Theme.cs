@@ -140,6 +140,39 @@ namespace Zhongyi
         }
     }
 
+    /// <summary>托盘菜单与字体下拉菜单共用的 ToolStrip 配色，让弹出列表跟随深浅主题。</summary>
+    internal sealed class ThemeColorTable : ProfessionalColorTable
+    {
+        private readonly Palette _p;
+
+        public ThemeColorTable(Palette palette)
+        {
+            _p = palette;
+            UseSystemColors = false;
+        }
+
+        public override Color ToolStripDropDownBackground { get { return _p.Surface; } }
+        public override Color MenuBorder { get { return _p.BorderStrong; } }
+        public override Color MenuItemBorder { get { return _p.AccentSoft; } }
+        public override Color MenuItemSelected { get { return _p.AccentSoft; } }
+        public override Color MenuItemSelectedGradientBegin { get { return _p.AccentSoft; } }
+        public override Color MenuItemSelectedGradientEnd { get { return _p.AccentSoft; } }
+        public override Color MenuItemPressedGradientBegin { get { return _p.SurfaceHover; } }
+        public override Color MenuItemPressedGradientMiddle { get { return _p.SurfaceHover; } }
+        public override Color MenuItemPressedGradientEnd { get { return _p.SurfaceHover; } }
+        public override Color ImageMarginGradientBegin { get { return _p.Surface; } }
+        public override Color ImageMarginGradientMiddle { get { return _p.Surface; } }
+        public override Color ImageMarginGradientEnd { get { return _p.Surface; } }
+        public override Color ImageMarginRevealedGradientBegin { get { return _p.Surface; } }
+        public override Color ImageMarginRevealedGradientMiddle { get { return _p.Surface; } }
+        public override Color ImageMarginRevealedGradientEnd { get { return _p.Surface; } }
+        public override Color SeparatorDark { get { return _p.Border; } }
+        public override Color SeparatorLight { get { return _p.Border; } }
+        public override Color CheckBackground { get { return _p.AccentSoft; } }
+        public override Color CheckPressedBackground { get { return _p.AccentSoft; } }
+        public override Color CheckSelectedBackground { get { return _p.AccentSoft; } }
+    }
+
     /// <summary>把设计时的逻辑像素换算成当前屏幕 DPI 下的物理像素。</summary>
     internal static class Dpi
     {
@@ -181,7 +214,7 @@ namespace Zhongyi
         public static string SansFamily = "Segoe UI";
         public static string IconFamily = "Segoe MDL2 Assets";
         public static string MonoFamily = "Consolas";
-        public const string Version = "1.7.1";
+        public const string Version = "1.8.0";
 
         private static readonly Dictionary<string, Font> FontCache = new Dictionary<string, Font>();
         private static bool _initialized;

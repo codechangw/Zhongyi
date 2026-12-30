@@ -1,5 +1,6 @@
 // 无第三方依赖的自绘控件集：按钮、复选框、输入框、快捷键录入框与结果滚动条覆盖层。
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -859,6 +860,274 @@ namespace Zhongyi
             _focused = false;
             Invalidate();
             base.OnLostFocus(e);
+        }
+    }
+
+    /// <summary>
+    /// 自绘下拉选择框：外观与 InputField 一致，点击或按 Enter/空格打开跟随主题的菜单。
+    /// 用于设置页的字体和字号选择。
+    /// </summary>
+    internal sealed class ThemeDropDown : Control
+    {
+        private Palette _palette;
+        private readonly List<string> _items = new List<string>();
+        private int _selectedIndex = -1;
+        private bool _hover;
+        private bool _opened;
+        private ContextMenuStrip _menu;
+
+        public event EventHandler SelectedIndexChanged;
+
+        public ThemeDropDown(Palette palette, Color backdrop)
+        {
+            _palette = palette;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor | ControlStyles.Selectable, true);
+            BackColor = backdrop;
+            TabStop = true;
+            Font = Ui.Body(12.5f);
+            Cursor = Cursors.Hand;
+            AccessibleRole = AccessibleRole.ComboBox;
+            AccessibleDefaultActionDescription = "打开选项";
+        }
+
+        public string[] Items
+        {
+            get { return _items.ToArray(); }
+        }
+
+        public string SelectedItem
+        {
+            get { return _selectedIndex >= 0 && _selectedIndex < _items.Count ? _items[_selectedIndex] : string.Empty; }
+        }
+
+        public int SelectedIndex
+        {
+            get { return _selectedIndex; }
+            set { SetSelectedIndex(value, true); }
+        }
+
+        public void SetItems(string[] items, string selected)
+        {
+            _items.Clear();
+            if (items != null)
+            {
+                for (int i = 0; i < items.Length; i++)
+                {
+                    if (items[i] != null) _items.Add(items[i]);
+                }
+            }
+            int index = -1;
+            if (!string.IsNullOrEmpty(selected))
+            {
+                for (int i = 0; i < _items.Count; i++)
+                {
+                    if (string.Equals(_items[i], selected, StringComparison.OrdinalIgnoreCase)) { index = i; break; }
+                }
+            }
+            if (index < 0 && _items.Count > 0) index = 0;
+            _selectedIndex = index;
+            UpdateAccessibleValue();
+            Invalidate();
+        }
+
+        private void SetSelectedIndex(int index, bool notify)
+        {
+            if (index < 0 || index >= _items.Count) return;
+            if (_selectedIndex == index)
+            {
+                UpdateAccessibleValue();
+                return;
+            }
+            _selectedIndex = index;
+            UpdateAccessibleValue();
+            Invalidate();
+            if (notify && SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+        }
+
+        private void UpdateAccessibleValue()
+        {
+            string value = SelectedItem;
+            AccessibleDescription = value;
+            Text = value;
+        }
+
+        public void ApplyPalette(Palette palette, Color backdrop)
+        {
+            _palette = palette;
+            BackColor = backdrop;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BackColor);
+            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            float radius = Dpi.SF(10f);
+            Color fill = Enabled ? _palette.SurfaceAlt : _palette.Window;
+            Drawing.FillRound(g, fill, rect, radius);
+            Color border = _palette.Border;
+            bool active = Enabled && (Focused || _opened);
+            if (active) border = _palette.AccentInk;
+            else if (Enabled && _hover) border = _palette.BorderStrong;
+            Drawing.DrawRound(g, border, rect, radius, active ? Dpi.SF(1.5f) : Dpi.SF(1f));
+
+            int textLeft = Dpi.S(12);
+            int textRight = Math.Max(textLeft, Width - Dpi.S(30));
+            Rectangle textRect = new Rectangle(textLeft, 0, textRight - textLeft, Height);
+            Color textColor = Enabled ? _palette.Text : _palette.TextMuted;
+            TextRenderer.DrawText(g, SelectedItem, Font, textRect, textColor,
+                Drawing.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+
+            // 手绘向下的小箭头，避免依赖特定图标字体是否安装。
+            float cx = Width - Dpi.S(16);
+            float cy = Height / 2f;
+            float spread = Dpi.SF(3.5f);
+            float drop = Dpi.SF(2f);
+            using (Pen pen = new Pen(active ? _palette.AccentInk : _palette.TextMuted, Dpi.SF(1.5f)))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                g.DrawLines(pen, new PointF[]
+                {
+                    new PointF(cx - spread, cy - drop),
+                    new PointF(cx, cy + drop),
+                    new PointF(cx + spread, cy - drop)
+                });
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hover = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hover = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && Enabled)
+            {
+                Focus();
+                ShowMenu();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            _hover = false;
+            if (!Enabled && _menu != null) _menu.Close();
+            Invalidate();
+            base.OnEnabledChanged(e);
+        }
+
+        // 设置页的 Enter 默认会触发“保存”，这里在聚焦下拉框时截获 Enter/空格/方向键。
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (!Enabled || !Focused) return base.ProcessCmdKey(ref msg, keyData);
+            Keys code = keyData & Keys.KeyCode;
+            Keys mods = keyData & Keys.Modifiers;
+            if (code == Keys.Down)
+            {
+                if ((mods & Keys.Alt) != 0) ShowMenu();
+                else if (_menu == null) SetSelectedIndex(_selectedIndex + 1, true);
+                return true;
+            }
+            if (code == Keys.Up)
+            {
+                if (_menu == null) SetSelectedIndex(_selectedIndex - 1, true);
+                return true;
+            }
+            if (code == Keys.Enter || code == Keys.Space)
+            {
+                ShowMenu();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void ShowMenu()
+        {
+            if (!Enabled || _items.Count == 0 || _menu != null) return;
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Renderer = new ToolStripProfessionalRenderer(new ThemeColorTable(_palette));
+            menu.ShowImageMargin = false;
+            menu.ShowCheckMargin = false;
+            menu.Font = Ui.Body(13f);
+            menu.BackColor = _palette.Surface;
+            menu.ForeColor = _palette.Text;
+            menu.MinimumSize = new Size(Width, 0);
+            for (int i = 0; i < _items.Count; i++)
+            {
+                int index = i;
+                ToolStripMenuItem item = new ToolStripMenuItem(_items[index]);
+                bool selected = index == _selectedIndex;
+                item.ForeColor = selected ? _palette.AccentInk : _palette.Text;
+                item.Font = Ui.Body(13f, selected ? FontStyle.Bold : FontStyle.Regular);
+                item.Click += delegate
+                {
+                    SetSelectedIndex(index, true);
+                    try { menu.Close(); } catch { }
+                };
+                menu.Items.Add(item);
+            }
+            menu.Closed += delegate
+            {
+                if (ReferenceEquals(_menu, menu)) _menu = null;
+                _opened = false;
+                if (!IsDisposed) Invalidate();
+                // 不在 Closed 回调里同步 Dispose（ToolStrip 正在收尾），稍后再释放。
+                System.Windows.Forms.Timer disposeTimer = new System.Windows.Forms.Timer();
+                disposeTimer.Interval = 120;
+                disposeTimer.Tick += delegate
+                {
+                    disposeTimer.Stop();
+                    disposeTimer.Dispose();
+                    try { menu.Dispose(); } catch { }
+                };
+                disposeTimer.Start();
+            };
+            _menu = menu;
+            _opened = true;
+            Invalidate();
+            menu.Show(this, new Point(0, Height + Dpi.S(2)));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                ContextMenuStrip menu = _menu;
+                _menu = null;
+                if (menu != null)
+                {
+                    try { menu.Close(); } catch { }
+                    try { menu.Dispose(); } catch { }
+                }
+            }
+            base.Dispose(disposing);
         }
     }
 
