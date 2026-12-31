@@ -1,0 +1,59 @@
+# AGENTS.md
+
+给在此仓库工作的编程代理的约定。面向用户的功能说明见 [README.md](README.md)。
+
+## 项目概览
+
+- **中译** 是 Windows 10/11 上的轻量 AI 桌面翻译工具：C# 5 + WinForms，单 exe，无第三方依赖。
+- 运行时仅依赖系统自带的 .NET Framework 4.8；编译使用框架自带的 `csc.exe`，不需要 .NET SDK、Visual Studio 或 NuGet。
+- 主要源码在 `src/`：`PopupForm.cs`（翻译浮窗）、`TrayApp.cs`（托盘/热键/设置应用）、`SettingsForm.cs`、`Settings.cs`、`DeepSeekClient.cs`、`StructuredResponse.cs`、`Controls.cs`、`Theme.cs`、`AppFonts.cs` 等。
+- 没有正式测试工程或包管理配置。用户配置与日志默认在 `%LOCALAPPDATA%\Zhongyi\`，不属于仓库。
+
+## 构建与验证
+
+- 在仓库根目录构建：
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\build.ps1
+  ```
+
+  产物是 `dist\Zhongyi.exe`，该二进制需要随源码变更提交。
+- 如果 `dist\Zhongyi.exe` 正在运行，编译会因文件被占用而失败。先确认并停止旧实例，构建后再启动验证。
+- 改动源码后至少跑一次完整构建。涉及 UI 时要实际验证对应流程；必要时用隔离数据目录测试，避免污染真实配置：
+
+  ```powershell
+  $env:ZHONGYI_DATA_DIR = 'C:\path\to\temp\data'
+  ```
+
+  可用 `ZHONGYI_API_KEY` 临时提供 Key；不要打印或提交任何真实 Key。
+- 仓库没有内置测试入口。需要自动化验证时，可在系统临时目录写一次性 C# 校验程序，与 `src\*.cs` 一起交给框架 `csc.exe` 编译（用 `/main:` 指定测试入口），验证完删除临时文件。涉及真实 API 的测试只调用必要次数；UI 测试可参考现有控件结构与绘制方式。
+
+## 代码约定
+
+- **保持 C# 5 语法**：不要使用字符串插值、模式匹配、`nameof`、表达式体成员、`?.` 等新语法。
+- 注释和用户可见文案使用中文；注释解释“为什么”或非显然的行为。
+- UI 为自绘 WinForms。颜色使用 `Palette`（深色/浅色/跟随系统），尺寸使用逻辑像素常量再经 `Dpi.S` / `Dpi.SF` 换算，不要硬编码物理像素。新增控件需支持主题切换，并保持固定尺寸下不重叠、不越界。
+- 不要无必要地引入第三方库、项目文件或安装器。保持单文件、单进程、绿色版风格。
+- 涉及文本、上下文或 API 的代码不得把原文、译文、解释、上下文或 API Key 写入日志/诊断报告；日志只记录元数据和错误。
+
+## 设置与数据
+
+- `AppSettings` 新增字段时，需要同步：默认值、`Clone`、`Normalize`、`SettingsDto`、`SettingsStore.Load/Save`；保存时递增 `dto.Version`，旧配置缺失字段时使用兼容默认值。当前格式为 Version 8（v1.8.0 起）。
+- API Key 用 DPAPI 加密保存，明文不得落盘。
+- 主题或影响浮窗外观的设置变化，需要让 `TrayApp.ApplySettings` 销毁/重建隐藏浮窗（参见字体设置分支），避免旧控件状态残留。
+- 浮窗尺寸（`PopupWidth`、`PopupHeight`、`SourceBoxHeight`、`ResultBoxHeight`）通过几何回调保存；字体字段为 `SourceFontFamily`、`SourceFontSize`、`ResultFontFamily`、`ResultFontSize`。
+
+## 提示词与结果展示
+
+- 模型默认 `deepseek-flash`，请求会关闭思考模式。流式解释由 `SectionStreamParser` 按 `<translation>` / `<explanation>` 分段解析；解析要容忍标签分片、大小写和缺失标签。
+- 单个英文单词的读音规则：`DeepSeekClient.IsSingleEnglishWord` 本地判定后，在提示词中要求把美式 IPA 放在 `<translation>` 内的译文后同一行（斜杠包裹），不是独立标签或额外请求。非单词不请求读音。
+- 结果区展示由 `PopupForm.BuildResultDisplayText` 和解释流式回调共同决定，必须保持一致：译文与解释之间空一行，`【解释】` 标题与解释正文同一行。自适应高度用同一函数测量。
+- 复制译文只含译文行（单词含音标），不含解释；原文框可直接编辑，托盘菜单仍是打开空白手动输入框的入口，浮窗头部不再有 `+` 按钮。
+
+## 版本、文档与发布
+
+- 升版本时同时修改 `src/Theme.cs` 的 `Ui.Version` 与 `src/AssemblyInfo.cs` 的 `AssemblyVersion` / `AssemblyFileVersion`，并重新构建 `dist\Zhongyi.exe`。
+- 保持 `README.md` 简洁，只描述当前功能、用法、限制与构建方式；不要再堆叠历史测试记录或大段内部实现。
+- UI 变化时更新 `docs/` 下对应截图（深色/浅色浮窗与设置），并人工查看截图确认文字和布局正确。
+- 发布时在目标提交上打注释标签（如 `v1.9.0`）并推送到 `origin`，再创建对应的 GitHub Release，标题沿用 `Zhongyi vX.Y.Z`，附上最新 `dist\Zhongyi.exe` 和中文更新说明。
+- 提交/推送前检查 `git status` 和 `git diff --check`；不要把临时测试文件、设置文件、日志或密钥留在仓库中。
