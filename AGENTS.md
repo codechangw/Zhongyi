@@ -6,7 +6,7 @@
 
 - **中译** 是 Windows 10/11 上的轻量 AI 桌面翻译工具：C# 5 + WinForms，单 exe，无第三方依赖。
 - 运行时仅依赖系统自带的 .NET Framework 4.8；编译使用框架自带的 `csc.exe`，不需要 .NET SDK、Visual Studio 或 NuGet。
-- 主要源码在 `src/`：`PopupForm.cs`（翻译浮窗）、`TrayApp.cs`（托盘/热键/设置应用）、`SettingsForm.cs`、`Settings.cs`、`DeepSeekClient.cs`、`StructuredResponse.cs`、`Controls.cs`、`Theme.cs`、`AppFonts.cs` 等。
+- 主要源码在 `src/`：`PopupForm.cs`（翻译浮窗）、`TrayApp.cs`（托盘/热键/设置应用）、`SettingsForm.cs`、`Settings.cs`、`DeepSeekClient.cs`、`StructuredResponse.cs`、`UpdateService.cs`（更新检查与替换）、`Controls.cs`、`Theme.cs`、`AppFonts.cs` 等。
 - 没有正式测试工程或包管理配置。用户配置与日志默认在 `%LOCALAPPDATA%\Zhongyi\`，不属于仓库。
 
 ## 构建与验证
@@ -38,7 +38,7 @@
 
 ## 设置与数据
 
-- `AppSettings` 新增字段时，需要同步：默认值、`Clone`、`Normalize`、`SettingsDto`、`SettingsStore.Load/Save`；保存时递增 `dto.Version`，旧配置缺失字段时使用兼容默认值。当前格式为 Version 8（v1.8.0 起）。
+- `AppSettings` 新增字段时，需要同步：默认值、`Clone`、`Normalize`、`SettingsDto`、`SettingsStore.Load/Save`；保存时递增 `dto.Version`，旧配置缺失字段时使用兼容默认值。当前格式为 Version 9（v1.10.0 起）。
 - API Key 用 DPAPI 加密保存，明文不得落盘。
 - 主题或影响浮窗外观的设置变化，需要让 `TrayApp.ApplySettings` 销毁/重建隐藏浮窗（参见字体设置分支），避免旧控件状态残留。
 - 浮窗尺寸（`PopupWidth`、`PopupHeight`、`SourceBoxHeight`、`ResultBoxHeight`）通过几何回调保存；字体字段为 `SourceFontFamily`、`SourceFontSize`、`ResultFontFamily`、`ResultFontSize`。
@@ -49,6 +49,12 @@
 - 单个英文单词的读音规则：`DeepSeekClient.IsSingleEnglishWord` 本地判定后，在提示词中要求把美式 IPA 放在 `<translation>` 内的译文后同一行（斜杠包裹），不是独立标签或额外请求。非单词不请求读音。
 - 结果区展示由 `PopupForm.BuildResultDisplayText` 和解释流式回调共同决定，必须保持一致：译文与解释之间空一行，`【解释】` 标题与解释正文同一行。自适应高度用同一函数测量。
 - 复制译文只含译文行（单词含音标），不含解释；原文框可直接编辑，托盘菜单仍是打开空白手动输入框的入口，浮窗头部不再有 `+` 按钮。
+
+## 自动更新
+
+- 更新只查询固定仓库 `codechangw/Zhongyi` 的 GitHub `releases/latest`。`UpdateService.ParseLatestRelease` 仅在 tag 版本高于当前程序集版本时返回更新信息，并取名为 `Zhongyi.exe` 的资产链接与大小；draft/prerelease 忽略。
+- `AppSettings.CheckUpdates` 默认 `true`，旧配置缺失字段时也默认开启。`TrayApp` 只在启动时开关为开启的情况下后台检查一次；关闭时不得发起检查请求。检查失败只写诊断日志，不影响启动和翻译；发现更新才通过 `WM_APP_UPDATE_AVAILABLE` 在 UI 线程弹出是否更新的确认。
+- 用户确认后下载到 `Application.ExecutablePath + ".new"`，必须先通过 `UpdateService.ValidateDownloadedExecutable` 的大小与程序集版本校验；随后 `UpdateService.StartUpdater` 写临时 PowerShell 脚本，等待旧进程退出、备份并在失败时回滚、替换 exe 后重启。测试更新流程时必须用临时目录里的 dummy exe，不要替换真实的 `dist\Zhongyi.exe` 或正在运行的程序。
 
 ## 版本、文档与发布
 

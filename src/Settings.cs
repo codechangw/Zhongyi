@@ -34,6 +34,8 @@ namespace Zhongyi
         public int SourceBoxHeight = 0;
         public int ResultBoxHeight = 0;
         public bool ShowUsage = false;
+        // 启动时是否检查 GitHub 最新 Release；旧配置缺少该字段时默认开启。
+        public bool CheckUpdates = true;
         // 原文框 / 译文框的字体家族与字号（逻辑像素，随系统 DPI 缩放）。
         public string SourceFontFamily = AppFonts.DefaultFamily;
         public float SourceFontSize = AppFonts.DefaultSourceSize;
@@ -64,6 +66,7 @@ namespace Zhongyi
             copy.SourceBoxHeight = SourceBoxHeight;
             copy.ResultBoxHeight = ResultBoxHeight;
             copy.ShowUsage = ShowUsage;
+            copy.CheckUpdates = CheckUpdates;
             copy.SourceFontFamily = SourceFontFamily;
             copy.SourceFontSize = SourceFontSize;
             copy.ResultFontFamily = ResultFontFamily;
@@ -128,6 +131,7 @@ namespace Zhongyi
         public int? SourceBoxHeight { get; set; }
         public int? ResultBoxHeight { get; set; }
         public bool? ShowUsage { get; set; }
+        public bool? CheckUpdates { get; set; }
         public string SourceFontFamily { get; set; }
         public float? SourceFontSize { get; set; }
         public string ResultFontFamily { get; set; }
@@ -219,6 +223,7 @@ namespace Zhongyi
                         if (dto.SourceBoxHeight.HasValue) settings.SourceBoxHeight = dto.SourceBoxHeight.Value;
                         if (dto.ResultBoxHeight.HasValue) settings.ResultBoxHeight = dto.ResultBoxHeight.Value;
                         if (dto.ShowUsage.HasValue) settings.ShowUsage = dto.ShowUsage.Value;
+                        if (dto.CheckUpdates.HasValue) settings.CheckUpdates = dto.CheckUpdates.Value;
                         if (!string.IsNullOrEmpty(dto.SourceFontFamily)) settings.SourceFontFamily = dto.SourceFontFamily;
                         if (dto.SourceFontSize.HasValue) settings.SourceFontSize = dto.SourceFontSize.Value;
                         if (!string.IsNullOrEmpty(dto.ResultFontFamily)) settings.ResultFontFamily = dto.ResultFontFamily;
@@ -250,7 +255,7 @@ namespace Zhongyi
         {
             settings.Normalize();
             SettingsDto dto = new SettingsDto();
-            dto.Version = 8;
+            dto.Version = 9;
             dto.ApiKeyProtected = string.IsNullOrEmpty(settings.ApiKey) ? string.Empty : Protect(settings.ApiKey);
             dto.BaseUrl = settings.BaseUrl;
             dto.Model = settings.Model;
@@ -267,6 +272,7 @@ namespace Zhongyi
             dto.SourceBoxHeight = settings.SourceBoxHeight;
             dto.ResultBoxHeight = settings.ResultBoxHeight;
             dto.ShowUsage = settings.ShowUsage;
+            dto.CheckUpdates = settings.CheckUpdates;
             dto.SourceFontFamily = settings.SourceFontFamily;
             dto.SourceFontSize = settings.SourceFontSize;
             dto.ResultFontFamily = settings.ResultFontFamily;

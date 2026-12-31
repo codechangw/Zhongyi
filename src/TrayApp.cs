@@ -6,9 +6,11 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Timer = System.Windows.Forms.Timer;
 
 namespace Zhongyi
 {
@@ -72,6 +74,11 @@ namespace Zhongyi
                         _app.OnSystemThemeChanged();
                         return;
                     }
+                    if (m.Msg == Native.WM_APP_UPDATE_AVAILABLE)
+                    {
+                        _app.OnUpdateAvailable();
+                        return;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -104,6 +111,9 @@ namespace Zhongyi
         private readonly TranslationCache _translationCache = new TranslationCache();
         private SettingsForm _settingsForm;
         private Timer _startupTimer;
+        private UpdateInfo _pendingUpdate;
+        private CancellationTokenSource _updateCts;
+        private bool _updateInProgress;
         private bool _hotkeyRegistered;
         private string _registeredHotkey = string.Empty;
         private bool _triggerHotkeyRegistered;
@@ -241,6 +251,112 @@ namespace Zhongyi
             if (Diagnostics.PreviousSessionAbnormal)
             {
                 Notify("上次运行未正常退出", "如需排查自动退出，请右键托盘图标 →“导出诊断日志…”，把生成的文件发给开发者。", ToolTipIcon.Warning);
+            }
+            if (_settings.CheckUpdates)
+            {
+                CheckForUpdatesAtStartup();
+            }
+        }
+
+        // 启动时后台检查 GitHub 最新 Release，不阻塞托盘初始化；关闭开关时不调用。
+        private async void CheckForUpdatesAtStartup()
+        {
+            try
+            {
+                await Task.Delay(1500);
+                if (_exiting || _settings == null || !_settings.CheckUpdates) return;
+                Diag.Info("Update check started");
+                UpdateInfo info = await UpdateService.CheckForUpdateAsync(UpdateService.CurrentVersion, CancellationToken.None);
+                if (info == null)
+                {
+                    Diag.Info("Update check completed: up to date");
+                    return;
+                }
+                if (_exiting || _settings == null || !_settings.CheckUpdates) return;
+                _pendingUpdate = info;
+                Diag.Info("Update available: latest=" + info.TagName + ", current=" + UpdateService.FormatVersion(UpdateService.CurrentVersion));
+                if (_window != null && _window.Handle != IntPtr.Zero)
+                {
+                    Native.PostMessage(_window.Handle, Native.WM_APP_UPDATE_AVAILABLE, IntPtr.Zero, IntPtr.Zero);
+                }
+            }
+            catch (Exception ex)
+            {
+                // 启动检查失败保持静默，只写诊断日志，不打扰正常翻译。
+                Diag.Warn("Update check failed: " + ex.Message);
+            }
+        }
+
+        // 在 UI 线程弹出更新确认框；确认后进入下载与自动更新流程。
+        private void OnUpdateAvailable()
+        {
+            UpdateInfo info = _pendingUpdate;
+            if (info == null || _exiting || _updateInProgress) return;
+            string current = UpdateService.FormatVersion(UpdateService.CurrentVersion);
+            string message = "发现新版本 " + info.TagName + "（当前版本 v" + current + "）。\n\n是否立即更新？\n点击“是”后将自动下载并替换当前程序，完成后自动重启。";
+            DialogResult answer = MessageBox.Show(message, "中译 · 检查更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
+            if (answer != DialogResult.Yes)
+            {
+                Diag.Info("Update declined: latest=" + info.TagName);
+                return;
+            }
+            StartUpdateDownload(info);
+        }
+
+        // 下载到程序同目录的 .new 文件并校验，然后启动独立脚本等待本进程退出后替换并重启。
+        private async void StartUpdateDownload(UpdateInfo info)
+        {
+            if (_updateInProgress || _exiting) return;
+            _updateInProgress = true;
+            string targetPath = Application.ExecutablePath;
+            string newPath = targetPath + ".new";
+            CancellationTokenSource cts = new CancellationTokenSource();
+            _updateCts = cts;
+            try
+            {
+                Diag.Info("Update download started: latest=" + info.TagName + ", bytes=" + info.AssetSize.ToString());
+                Notify("中译正在更新", "正在下载 " + info.TagName + "…", ToolTipIcon.Info);
+                try
+                {
+                    if (File.Exists(newPath)) File.Delete(newPath);
+                }
+                catch
+                {
+                }
+                await UpdateService.DownloadUpdateAsync(info, newPath, null, cts.Token);
+                if (_exiting)
+                {
+                    try { if (File.Exists(newPath)) File.Delete(newPath); } catch { }
+                    return;
+                }
+                UpdateService.ValidateDownloadedExecutable(newPath, info);
+                Diag.Info("Update downloaded and validated: bytes=" + new FileInfo(newPath).Length.ToString());
+                UpdateService.StartUpdater(newPath, targetPath, Process.GetCurrentProcess().Id);
+                Diag.Info("Update handoff: restarting into " + info.TagName);
+                BeginExit();
+            }
+            catch (Exception ex)
+            {
+                _updateInProgress = false;
+                Diag.Warn("Update failed: " + ex.Message);
+                if (_exiting) return;
+                try { if (File.Exists(newPath)) File.Delete(newPath); } catch { }
+                try
+                {
+                    string detail = ex is UnauthorizedAccessException
+                        ? "程序所在目录没有写入权限。请把 Zhongyi.exe 移到可写目录，或从 GitHub Releases 手动下载最新版本。"
+                        : ex.Message;
+                    MessageBox.Show("自动更新失败：" + detail + "\n\n请稍后重试，或从 GitHub Releases 手动下载最新版本。",
+                        "中译 · 更新失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch
+                {
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(_updateCts, cts)) _updateCts = null;
+                try { cts.Dispose(); } catch { }
             }
         }
 
@@ -711,6 +827,7 @@ namespace Zhongyi
             Diag.Info("Settings applied: model=" + _settings.Model +
                       ", target=" + _settings.Target +
                       ", explain=" + _settings.ExplainSelection.ToString() +
+                      ", checkUpdates=" + _settings.CheckUpdates.ToString() +
                       ", doubleCopy=" + _settings.DoubleCopy.ToString() +
                       ", trigger=" + _settings.TriggerHotkey +
                       ", follow=" + _settings.FollowSelection.ToString() +
@@ -1414,6 +1531,10 @@ namespace Zhongyi
             if (_exiting) return;
             _exiting = true;
             Diag.Info("Exit requested");
+            if (_updateCts != null)
+            {
+                try { _updateCts.Cancel(); } catch { }
+            }
             UiaWorkerProcess.KillAll();
             UnhookSystemEvents();
             try

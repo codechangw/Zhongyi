@@ -78,6 +78,7 @@ namespace Zhongyi
         private const int Sec4Y = 522;
         private const int ThemeY = 546;
         private const int AutoStartY = 594;
+        private const int CheckUpdatesX = 246;
         private const int InfoY = 638;
         private const int InfoH = 18;
 
@@ -102,6 +103,7 @@ namespace Zhongyi
         private readonly ThemedCheckBox _explainCheck;
         private readonly ThemedCheckBox _showUsageCheck;
         private readonly ThemedCheckBox _autoStartCheck;
+        private readonly ThemedCheckBox _checkUpdatesCheck;
         private readonly HotkeyField _hotkeyField;
         private readonly ThemeDropDown _sourceFontDropDown;
         private readonly ThemeDropDown _sourceSizeDropDown;
@@ -297,8 +299,14 @@ namespace Zhongyi
 
             _autoStartCheck = new ThemedCheckBox(palette, palette.Window, "开机自动启动");
             _autoStartCheck.Checked = _initial.AutoStart;
-            _autoStartCheck.Bounds = ContentRect(XLeft, AutoStartY, ContentWidth, 26);
+            _autoStartCheck.Bounds = ContentRect(XLeft, AutoStartY, CheckUpdatesX - XLeft - 8, 26);
             _contentPanel.Controls.Add(_autoStartCheck);
+
+            _checkUpdatesCheck = new ThemedCheckBox(palette, palette.Window, "启动时检查更新");
+            _checkUpdatesCheck.Checked = _initial.CheckUpdates;
+            _checkUpdatesCheck.Bounds = ContentRect(CheckUpdatesX, AutoStartY, XRight - CheckUpdatesX, 26);
+            _contentPanel.Controls.Add(_checkUpdatesCheck);
+            _tips.SetToolTip(_checkUpdatesCheck, "开启后，每次启动时在后台检查 GitHub 最新版本；发现新版本会询问是否自动更新。关闭后不检查更新。");
 
             // --- Footer -----------------------------------------------------
             _saveButton = new ThemeButton(palette, palette.Window, ButtonKind.Primary);
@@ -334,6 +342,7 @@ namespace Zhongyi
             _explainCheck.CheckedChanged += GeneralControlChanged;
             _showUsageCheck.CheckedChanged += GeneralControlChanged;
             _autoStartCheck.CheckedChanged += GeneralControlChanged;
+            _checkUpdatesCheck.CheckedChanged += GeneralControlChanged;
             _hotkeyField.HotkeyChanged += HotkeyChanged;
 
             AssignTabOrder();
@@ -379,6 +388,7 @@ namespace Zhongyi
                 if (_themeChips.TryGetValue(ThemeCodes[i], out button)) button.TabIndex = order++;
             }
             _autoStartCheck.TabIndex = order++;
+            _checkUpdatesCheck.TabIndex = order++;
         }
 
         private int ChipWidth(string text)
@@ -917,6 +927,7 @@ namespace Zhongyi
             next.ShowUsage = _showUsageCheck.Checked;
             next.Hotkey = hotkey;
             next.AutoStart = _autoStartCheck.Checked;
+            next.CheckUpdates = _checkUpdatesCheck.Checked;
             next.Theme = _themeMode;
             next.SourceFontFamily = _sourceFontDropDown.SelectedItem;
             next.SourceFontSize = AppFonts.ParseSize(_sourceSizeDropDown.SelectedItem, AppFonts.DefaultSourceSize);

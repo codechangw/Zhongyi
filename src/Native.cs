@@ -30,11 +30,12 @@ namespace Zhongyi
         public const int SB_VERT = 1;
         public const int SIF_ALL = 0x17;
         public const int SM_CXVSCROLL = 2;
-        // 应用自定义消息（WM_APP 之后）：第二实例激活、系统主题变化、点击浮窗外。
+        // 应用自定义消息（WM_APP 之后）：第二实例激活、系统主题变化、点击浮窗外、发现应用更新。
         public const int WM_APP = 0x8000;
         public const int WM_APP_ACTIVATE = WM_APP + 1;
         public const int WM_APP_THEME_CHANGED = WM_APP + 2;
         public const int WM_APP_OUTSIDE_CLICK = WM_APP + 3;
+        public const int WM_APP_UPDATE_AVAILABLE = WM_APP + 4;
         public const int WH_MOUSE_LL = 14;
         public const int WM_LBUTTONDOWN = 0x0201;
         public const int WM_RBUTTONDOWN = 0x0204;

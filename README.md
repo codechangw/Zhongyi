@@ -2,7 +2,7 @@
 
 Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，连按两次触发快捷键（默认 `Ctrl+C`），译文就近弹出；也可以直接编辑原文、从托盘手动输入或翻译剪贴板。基于 DeepSeek，单文件约 250 KB，仅依赖系统自带的 .NET Framework 4.8。
 
-当前版本：**v1.9.0** · [下载最新版](https://github.com/codechangw/Zhongyi/releases/latest/download/Zhongyi.exe) · [GitHub Releases](https://github.com/codechangw/Zhongyi/releases)
+当前版本：**v1.10.0** · [下载最新版](https://github.com/codechangw/Zhongyi/releases/latest/download/Zhongyi.exe) · [GitHub Releases](https://github.com/codechangw/Zhongyi/releases)
 
 ![深色浮窗](docs/popup-dark.png)
 
@@ -20,6 +20,7 @@ Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，�
 - **复制**：原文卡片和译文标题栏右上角各有复制按钮；“复制译文”只复制译文行（英文单词含行尾音标），不含【解释】部分。
 - **会话记录**：当前进程内保留最近 24 条成功翻译；左键单击托盘图标或选择“打开上次翻译”可恢复，重启后不保留，也不写磁盘。
 - **主题与启动**：深色 / 浅色 / 跟随系统主题；可设置开机自动启动、是否跟随选中位置、是否显示模型与 token 用量。
+- **自动检查更新**：`设置 → 外观与启动 → 启动时检查更新` 默认开启。开启后每次启动会在后台检查 GitHub 最新 Release；发现新版本时询问是否立即更新，确认后自动下载并校验官方 `Zhongyi.exe`，替换当前程序并重启。关闭后不检查更新；更新失败时会提示手动从 Releases 下载。
 - **轻量与隐私**：单 exe 直接运行，无需安装 .NET 运行时或管理员权限；API Key 通过 DPAPI 加密保存，诊断日志不记录原文、译文、上下文、解释正文或密钥。
 
 ## 快速开始
@@ -48,7 +49,7 @@ Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，�
 
 ### 设置与数据
 
-- 设置页包括：API Key / 地址 / 模型、目标语言、触发方式、全局快捷键、跟随选中位置、附带解释、显示模型与 token 用量、字体与字号、主题、开机启动。
+- 设置页包括：API Key / 地址 / 模型、目标语言、触发方式、全局快捷键、跟随选中位置、附带解释、显示模型与 token 用量、字体与字号、主题、开机启动、启动时检查更新。
 - 设置与日志目录：`%LOCALAPPDATA%\Zhongyi\`（`settings.json`、`zhongyi.log`）。
 - 右键托盘图标可导出诊断日志；日志只记录运行元数据和错误，不记录文本内容或 API Key。
 
@@ -59,6 +60,7 @@ Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，�
 - 输入上限 4,000 字符，超出会截断并提示；输出上限 4,096 tokens（译文与解释共用）。
 - 英文读音目前仅支持单个英文单词，以 IPA 音标文字显示，不播放语音；与权威词典可能有细微差异。
 - 上下文读取仅尝试 160 字以内的选区；部分应用或不支持的控件会自动退回普通翻译。
+- 自动更新需要当前 `Zhongyi.exe` 所在目录可写，并依赖 GitHub Releases 提供新版 `Zhongyi.exe` 附件；目录无写入权限或下载失败时会提示手动下载。
 - 程序未做代码签名，首次从网络分发运行时如遇 SmartScreen 提示，请选择“仍要运行”。
 
 ## 界面预览
