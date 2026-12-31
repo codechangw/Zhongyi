@@ -114,6 +114,7 @@ namespace Zhongyi
         private UpdateInfo _pendingUpdate;
         private CancellationTokenSource _updateCts;
         private bool _updateInProgress;
+        private Timer _exitTimer;
         private bool _hotkeyRegistered;
         private string _registeredHotkey = string.Empty;
         private bool _triggerHotkeyRegistered;
@@ -1569,16 +1570,21 @@ namespace Zhongyi
         // 延迟 30ms 退出，让托盘菜单的点击事件先返回，避免在菜单回调中销毁自身。
         private void BeginExit()
         {
-            if (_exiting) return;
-            Timer timer = new Timer();
-            timer.Interval = 30;
-            timer.Tick += delegate
+            if (_exiting || _exitTimer != null) return;
+            _exitTimer = new Timer();
+            _exitTimer.Interval = 30;
+            _exitTimer.Tick += delegate
             {
-                timer.Stop();
-                timer.Dispose();
+                Timer timer = _exitTimer;
+                _exitTimer = null;
+                if (timer != null)
+                {
+                    timer.Stop();
+                    timer.Dispose();
+                }
                 ExitApp();
             };
-            timer.Start();
+            _exitTimer.Start();
         }
 
         private void ExitApp()
