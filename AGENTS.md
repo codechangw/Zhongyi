@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-- **中意** 是 Windows 10/11 上的轻量 AI 桌面翻译工具：C# 5 + WinForms，单 exe，无第三方依赖。
+- **中意** 是 Windows 10/11 上的轻量 AI 桌面翻译工具：C# 5 + WinForms，单 exe（Onova 更新库及其依赖内嵌在 exe 中）。
 - 运行时仅依赖系统自带的 .NET Framework 4.8；编译使用框架自带的 `csc.exe`，不需要 .NET SDK、Visual Studio 或 NuGet。
 - 主要源码在 `src/`：`PopupForm.cs`（翻译浮窗）、`TrayApp.cs`（托盘/热键/设置应用）、`SettingsForm.cs`、`Settings.cs`、`DeepSeekClient.cs`、`StructuredResponse.cs`、`UpdateService.cs`（更新检查与替换）、`Controls.cs`、`Theme.cs`、`AppFonts.cs` 等。
 - 没有正式测试工程或包管理配置。用户配置与日志默认在 `%LOCALAPPDATA%\Zhongyi\`，不属于仓库。
@@ -52,11 +52,13 @@
 
 ## 自动更新
 
-- 更新只查询固定仓库 `codechangw/Zhongyi` 的 GitHub `releases/latest`。`UpdateService.ParseLatestRelease` 仅在 tag 版本高于当前程序集版本时返回更新信息，并取名为 `Zhongyi.exe` 的资产链接与大小；draft/prerelease 忽略。
+- 更新使用 Onova 2.6.13（MIT）：`UpdateService` 用 `GithubPackageResolver` 查询固定仓库 `codechangw/Zhongyi` 的 Releases，包资产名匹配 `Zhongyi-update-*.zip`；版本取自 Release 名称（`Zhongyi vX.Y.Z`），无匹配资产或版本不高于当前程序集时不更新。下载用 `ZipPackageExtractor`，更新助手与依赖都来自 `lib/onova`。
 - `AppSettings.CheckUpdates` 默认 `true`，旧配置缺失字段时也默认开启。`TrayApp` 只在启动时开关为开启的情况下后台检查一次；关闭时不得发起检查请求。检查失败只写诊断日志，不影响启动和翻译；发现更新才通过 `WM_APP_UPDATE_AVAILABLE` 在 UI 线程弹出是否更新的确认。
 - 设置页更新开关右侧的“检查更新”按钮用于手动检测：点击时按钮进入“检查中…”禁用态，`TrayApp.CheckForUpdatesManuallyAsync` 复用同一 `UpdateService.CheckForUpdateAsync`。发现新版本时确认后沿用自动更新流程，失败时弹窗提示；**已是最新时不要弹窗**，改为在按钮上方显示绿色提示“已是最新版”，3 秒后由 `SettingsForm` 的计时器自动清除。关闭设置页时取消未完成的检查并停止提示计时器。
-- 用户确认后下载到 `Application.ExecutablePath + ".new"`，必须先通过 `UpdateService.ValidateDownloadedExecutable` 的大小与程序集版本校验；随后 `UpdateService.StartUpdater` 写临时 PowerShell 脚本，等待旧进程退出、备份并在失败时回滚、替换 exe 后重启。测试更新流程时必须用临时目录里的 dummy exe，不要替换真实的 `dist\Zhongyi.exe` 或正在运行的程序。
-- Windows 上旧进程刚退出后，目标 exe 仍可能被文件系统或安全软件短暂占用；更新脚本复制替换文件时必须使用重试循环，并确保回滚和清理同样容错。等待旧进程退出应使用带超时的 `Get-Process` 轮询，而不是依赖 `Wait-Process`；超时后先确认 PID 的进程路径仍是目标 exe，再强制结束并清理 `session.lock`。`TrayApp.BeginExit` 的延迟退出计时器必须保存在字段中，避免被回收。
+- 用户确认后 `UpdateService.PrepareUpdateAsync` 让 Onova 下载并解压到 `%LOCALAPPDATA%\Onova\<入口程序集名>\<版本>\`，随后校验解压出的 exe 程序集版本；`LaunchUpdater` 才启动 Onova 自带的外部助手（从 Onova 程序集嵌入资源释放到 Onova 存储目录）等待旧进程退出、覆盖单文件 exe 并重启。不要再改回 PowerShell 脚本或手工下载 `Zhongyi.exe.new`。
+- Onova 与全部运行时依赖位于 `lib/onova/*.dll`，由 `build.ps1` 用 `/resource:...,Zhongyi.Embedded.<文件名>` 嵌入单文件 exe，由 `src/EmbeddedAssemblies.cs` 注册 `AssemblyResolve` 加载；`Program.Main` 第一行必须在任何 Onova 类型被 JIT 前调用 `EmbeddedAssemblies.Install()`。不要删掉 `lib/onova` 或把 DLL 放到 exe 旁边。
+- `UpdateService` 的静态构造函数必须在 Onova 的 HttpClient 初始化前启用 TLS 1.2，否则旧版 .NET Framework 上检查会报“发送请求时出错”。
+- `build.ps1` 同时生成 `dist/Zhongyi-update-<版本>.zip`（根目录只含 `Zhongyi.exe`，已加入 `.gitignore`）。发布时必须同时上传独立 `Zhongyi.exe` 与该 zip；zip 内程序文件名必须保持 `Zhongyi.exe`，用户重命名 exe 后 Onova 无法替换。测试更新必须用临时目录中的旧版本 exe，不要替换真实的 `dist\Zhongyi.exe` 或正在运行的程序。
 
 ## 版本、文档与发布
 

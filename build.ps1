@@ -8,6 +8,11 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $src = Join-Path $root 'src'
 $dist = Join-Path $root 'dist'
 $assets = Join-Path $root 'assets'
+$onovaLib = Join-Path $root 'lib\onova'
+$onovaDll = Join-Path $onovaLib 'Onova.dll'
+if (-not (Test-Path $onovaDll)) {
+    throw 'Onova runtime files were not found under lib\onova.'
+}
 
 $frameworkRoot = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 if (-not (Test-Path (Join-Path $frameworkRoot 'csc.exe'))) {
@@ -58,6 +63,11 @@ if (-not $DebugBuild) {
 foreach ($reference in $references) {
     $compilerArgs += ('/r:' + (Join-Path $frameworkRoot $reference))
 }
+$compilerArgs += ('/r:' + $onovaDll)
+# Onova and every runtime dependency are embedded into the single exe and loaded by EmbeddedAssemblies.
+Get-ChildItem -Path $onovaLib -Filter '*.dll' | Sort-Object Name | ForEach-Object {
+    $compilerArgs += ('/resource:' + $_.FullName + ',Zhongyi.Embedded.' + $_.Name)
+}
 $compilerArgs += $sources
 
 & $csc @compilerArgs
@@ -67,6 +77,14 @@ if ($LASTEXITCODE -ne 0) {
 
 $exe = Get-Item $outExe
 Write-Host ("Built {0} ({1:N0} bytes)" -f $exe.FullName, $exe.Length)
+
+$version = [System.Reflection.AssemblyName]::GetAssemblyName($outExe).Version.ToString(3)
+$updateZip = Join-Path $dist ("Zhongyi-update-{0}.zip" -f $version)
+if (Test-Path $updateZip) {
+    Remove-Item -LiteralPath $updateZip -Force
+}
+Compress-Archive -LiteralPath $outExe -DestinationPath $updateZip -CompressionLevel Optimal
+Write-Host ("Built update package {0} ({1:N0} bytes)" -f $updateZip, (Get-Item $updateZip).Length)
 
 if ($Run) {
     Start-Process -FilePath $outExe

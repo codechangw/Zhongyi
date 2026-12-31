@@ -1,8 +1,8 @@
 # 中意 · 轻量 AI 桌面翻译
 
-Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，连按两次触发快捷键（默认 `Ctrl+C`），译文就近弹出；也可以直接编辑原文、从托盘手动输入或翻译剪贴板。基于 DeepSeek，单文件约 250 KB，仅依赖系统自带的 .NET Framework 4.8。
+Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，连按两次触发快捷键（默认 `Ctrl+C`），译文就近弹出；也可以直接编辑原文、从托盘手动输入或翻译剪贴板。基于 DeepSeek，单文件约 1.7 MB，仅依赖系统自带的 .NET Framework 4.8。
 
-当前版本：**v1.12.2** · [下载最新版](https://github.com/codechangw/Zhongyi/releases/latest/download/Zhongyi.exe) · [GitHub Releases](https://github.com/codechangw/Zhongyi/releases)
+当前版本：**v1.13.0** · [下载最新版](https://github.com/codechangw/Zhongyi/releases/latest/download/Zhongyi.exe) · [GitHub Releases](https://github.com/codechangw/Zhongyi/releases)
 
 ![深色浮窗](docs/popup-dark.png)
 
@@ -20,7 +20,7 @@ Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，�
 - **复制**：原文卡片和译文标题栏右上角各有复制按钮；“复制译文”只复制译文行（英文单词含行尾音标），不含【解释】部分。
 - **会话记录**：当前进程内保留最近 24 条成功翻译；左键单击托盘图标或选择“打开上次翻译”可恢复，重启后不保留，也不写磁盘。
 - **主题与启动**：深色 / 浅色 / 跟随系统主题；可设置开机自动启动、是否跟随选中位置、是否显示模型与 token 用量。
-- **自动检查更新**：`设置 → 外观与启动 → 启动时检查更新` 默认开启。开启后每次启动会在后台检查 GitHub 最新 Release；发现新版本时询问是否立即更新，确认后自动下载并校验官方 `Zhongyi.exe`，替换当前程序并重启。关闭后启动时不再自动检查；开关右侧的 **“检查更新”** 按钮可随时手动检测：没有新版本时不弹窗，只在按钮上方以绿色小提示显示“已是最新版”，3 秒后自动消失；有新版本时提示是否立即更新，检查失败时显示原因。
+- **自动检查更新**：`设置 → 外观与启动 → 启动时检查更新` 默认开启。开启后每次启动会在后台检查 GitHub 最新 Release；发现新版本时询问是否立即更新，确认后通过 Onova 自动下载更新包、校验并替换当前单文件 `Zhongyi.exe`，然后重启。关闭后启动时不再自动检查；开关右侧的 **“检查更新”** 按钮可随时手动检测：没有新版本时不弹窗，只在按钮上方以绿色小提示显示“已是最新版”，3 秒后自动消失；有新版本时提示是否立即更新，检查失败时显示原因。
 - **轻量与隐私**：单 exe 直接运行，无需安装 .NET 运行时或管理员权限；API Key 通过 DPAPI 加密保存，诊断日志不记录原文、译文、上下文、解释正文或密钥。
 
 ## 快速开始
@@ -60,7 +60,7 @@ Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，�
 - 输入上限 4,000 字符，超出会截断并提示；输出上限 4,096 tokens（译文与解释共用）。
 - 英文读音目前仅支持单个英文单词，以 IPA 音标文字显示，不播放语音；与权威词典可能有细微差异。
 - 上下文读取仅尝试 160 字以内的选区；部分应用或不支持的控件会自动退回普通翻译。
-- 自动更新需要当前 `Zhongyi.exe` 所在目录可写，并依赖 GitHub Releases 提供新版 `Zhongyi.exe` 附件；目录无写入权限或下载失败时会提示手动下载。
+- 自动更新依赖 GitHub Releases 同时提供独立 `Zhongyi.exe` 和根目录只含该文件的 `Zhongyi-update-<版本>.zip` 更新包；程序文件被重命名后无法用该更新包替换。所在目录不可写时 Onova 会尝试请求管理员权限，仍失败时会提示手动下载。
 - 程序未做代码签名，首次从网络分发运行时如遇 SmartScreen 提示，请选择“仍要运行”。
 
 ## 界面预览
@@ -78,7 +78,7 @@ Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，�
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-产物为 `dist\Zhongyi.exe`。传入 `-Run` 可在构建完成后直接启动。图标位于 `assets/app.ico`，生成脚本为 `tools/make-icon.ps1`。
+产物为 `dist\Zhongyi.exe`，同时生成供 Onova 使用的 `dist\Zhongyi-update-<版本>.zip`。传入 `-Run` 可在构建完成后直接启动。图标位于 `assets/app.ico`，生成脚本为 `tools/make-icon.ps1`。
 
 ## 项目结构
 
@@ -86,6 +86,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 Zhongyi/
 ├─ src/               C# WinForms 源码（浮窗、托盘、设置、DeepSeek 流式客户端、UIA 上下文等）
 ├─ assets/            应用图标
+├─ lib/onova/         Onova 更新库及运行时依赖（嵌入 exe）
 ├─ docs/              README 截图
 ├─ tools/             图标生成脚本
 ├─ build.ps1          编译脚本（输出 dist/Zhongyi.exe）

@@ -359,35 +359,21 @@ namespace Zhongyi
             }
         }
 
-        // 下载到程序同目录的 .new 文件并校验，然后启动独立脚本等待本进程退出后替换并重启。
+        // 通过 Onova 下载、校验并准备更新包，再交给 Onova 的外部助手替换单文件 exe 并重启。
         private async Task StartUpdateDownloadAsync(UpdateInfo info)
         {
             if (_updateInProgress || _exiting) return;
             _updateInProgress = true;
-            string targetPath = Application.ExecutablePath;
-            string newPath = targetPath + ".new";
             CancellationTokenSource cts = new CancellationTokenSource();
             _updateCts = cts;
             try
             {
-                Diag.Info("Update download started: latest=" + info.TagName + ", bytes=" + info.AssetSize.ToString());
+                Diag.Info("Update download started: latest=" + info.TagName + " (Onova)");
                 Notify("中意正在更新", "正在下载 " + info.TagName + "…", ToolTipIcon.Info);
-                try
-                {
-                    if (File.Exists(newPath)) File.Delete(newPath);
-                }
-                catch
-                {
-                }
-                await UpdateService.DownloadUpdateAsync(info, newPath, null, cts.Token);
-                if (_exiting)
-                {
-                    try { if (File.Exists(newPath)) File.Delete(newPath); } catch { }
-                    return;
-                }
-                UpdateService.ValidateDownloadedExecutable(newPath, info);
-                Diag.Info("Update downloaded and validated: bytes=" + new FileInfo(newPath).Length.ToString());
-                UpdateService.StartUpdater(newPath, targetPath, Process.GetCurrentProcess().Id);
+                await UpdateService.PrepareUpdateAsync(info, cts.Token);
+                if (_exiting) return;
+                Diag.Info("Update prepared and validated: " + info.TagName);
+                UpdateService.LaunchUpdater(info);
                 Diag.Info("Update handoff: restarting into " + info.TagName);
                 BeginExit();
             }
@@ -396,7 +382,6 @@ namespace Zhongyi
                 _updateInProgress = false;
                 Diag.Warn("Update failed: " + ex.Message);
                 if (_exiting) return;
-                try { if (File.Exists(newPath)) File.Delete(newPath); } catch { }
                 try
                 {
                     string detail = ex is UnauthorizedAccessException

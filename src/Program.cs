@@ -20,6 +20,9 @@ namespace Zhongyi
         [STAThread]
         private static int Main(string[] args)
         {
+            // Onova 及依赖 DLL 以资源嵌入单文件 exe；必须在任何 Onova 类型被加载前注册解析器。
+            EmbeddedAssemblies.Install();
+
             // 同一 exe 以 --uia-worker 启动时作为隐藏子进程运行：把 UIA 当作不可信的原生代码隔离，
             // 第三方提供程序崩溃或卡死不会拖垮托盘主进程。
             if (UiaWorkerProcess.IsWorkerInvocation(args))
