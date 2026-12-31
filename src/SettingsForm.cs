@@ -85,6 +85,8 @@ namespace Zhongyi
         private const int CheckUpdatesButtonY = AutoStartY - 2;
         private const int CheckUpdatesButtonW = 110;
         private const int CheckUpdatesButtonH = 30;
+        private const int UpdateHintDurationMs = 3000;
+        private const int UpdateHintHeight = 20;
         private const int InfoY = 638;
         private const int InfoH = 18;
 
@@ -96,6 +98,7 @@ namespace Zhongyi
         private readonly AppSettings _initial;
         private readonly ToolTip _tips;
         private readonly BufferedPanel _contentPanel;
+        private readonly System.Windows.Forms.Timer _updateHintTimer;
         private readonly ThemeButton _closeButton;
         private readonly ThemeButton _showKeyButton;
         private readonly ThemeButton _testButton;
@@ -144,6 +147,7 @@ namespace Zhongyi
         private CancellationTokenSource _testCts;
         private CancellationTokenSource _updateCheckCts;
         private bool _checkUpdatesBusy;
+        private string _updateHintText = string.Empty;
         private int _formWidth;
         private int _headerHeight;
         private int _footerHeight;
@@ -182,6 +186,10 @@ namespace Zhongyi
             _tips = new ToolTip();
             _tips.InitialDelay = 350;
             _tips.ReshowDelay = 150;
+
+            _updateHintTimer = new System.Windows.Forms.Timer();
+            _updateHintTimer.Interval = UpdateHintDurationMs;
+            _updateHintTimer.Tick += UpdateHintTimerTick;
 
             _formWidth = Dpi.S(LogicalWidth);
             _headerHeight = Dpi.S(HeaderHLogical);
@@ -596,6 +604,18 @@ namespace Zhongyi
 
             DrawSection(g, Dpi.S(Sec4Y) + offsetY, "外观与启动", offsetX);
             DrawLabel(g, Dpi.S(XLeft) + offsetX, Dpi.S(ThemeY) + offsetY, "主题", _labelFont, Palette.TextSecondary, ChipsH);
+            if (!string.IsNullOrEmpty(_updateHintText))
+            {
+                Size hintSize = Drawing.Measure(g, _updateHintText, _statusFont);
+                int hintW = Math.Min(Dpi.S(CheckUpdatesButtonW), hintSize.Width + Dpi.S(16));
+                int hintH = Dpi.S(UpdateHintHeight);
+                int hintX = Dpi.S(CheckUpdatesButtonX) + (Dpi.S(CheckUpdatesButtonW) - hintW) / 2 + offsetX;
+                int hintY = Dpi.S(CheckUpdatesButtonY - 22) + offsetY;
+                RectangleF updateHintRect = new RectangleF(hintX, hintY, hintW, hintH);
+                Drawing.FillRound(g, Palette.SuccessSoft, updateHintRect, Dpi.SF(10f));
+                TextRenderer.DrawText(g, _updateHintText, _statusFont, Rectangle.Round(updateHintRect), Palette.Success,
+                    Drawing.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
 
             Rectangle infoRect = new Rectangle(Dpi.S(XLeft) + offsetX, Dpi.S(InfoY) + offsetY, Dpi.S(ContentWidth), Dpi.S(InfoH));
             TextRenderer.DrawText(g, "翻译由 DeepSeek 提供。API Key 仅在本机加密保存。", _infoFont, infoRect, Palette.TextMuted,
@@ -715,6 +735,7 @@ namespace Zhongyi
         {
             if (_checkUpdatesBusy || _closing || _checkUpdatesAction == null) return;
             _checkUpdatesBusy = true;
+            ClearUpdateHint();
             CancellationTokenSource cts = new CancellationTokenSource();
             _updateCheckCts = cts;
             SetUpdateCheckBusy(true);
@@ -748,6 +769,29 @@ namespace Zhongyi
         {
             if (_updateCheckCts == null) return;
             try { _updateCheckCts.Cancel(); } catch { }
+        }
+
+        /// <summary>手动检查确认已是最新版时，在按钮上方显示绿色提示，3 秒后自动消失。</summary>
+        internal void ShowUpToDateHint()
+        {
+            if (IsDisposed || _closing) return;
+            _updateHintText = "已是最新版";
+            if (_contentPanel != null) _contentPanel.Invalidate();
+            _updateHintTimer.Stop();
+            _updateHintTimer.Start();
+        }
+
+        private void ClearUpdateHint()
+        {
+            if (_updateHintTimer != null) _updateHintTimer.Stop();
+            if (_updateHintText.Length == 0) return;
+            _updateHintText = string.Empty;
+            if (_contentPanel != null) _contentPanel.Invalidate();
+        }
+
+        private void UpdateHintTimerTick(object sender, EventArgs e)
+        {
+            ClearUpdateHint();
         }
 
         private void ConnectionFieldChanged(object sender, EventArgs e)
@@ -1024,6 +1068,7 @@ namespace Zhongyi
             _closing = true;
             CancelTest();
             CancelUpdateCheck();
+            if (_updateHintTimer != null) _updateHintTimer.Stop();
             base.OnFormClosing(e);
         }
 
@@ -1033,6 +1078,11 @@ namespace Zhongyi
             {
                 CancelTest();
                 CancelUpdateCheck();
+                if (_updateHintTimer != null)
+                {
+                    _updateHintTimer.Stop();
+                    _updateHintTimer.Dispose();
+                }
                 try { _tips.Dispose(); } catch { }
             }
             base.Dispose(disposing);

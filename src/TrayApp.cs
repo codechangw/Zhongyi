@@ -324,8 +324,7 @@ namespace Zhongyi
                 if (info == null)
                 {
                     Diag.Info("Manual update check completed: up to date");
-                    MessageBox.Show(owner, "当前已是最新版本（v" + UpdateService.FormatVersion(UpdateService.CurrentVersion) + "）。",
-                        "中意 · 检查更新", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    owner.ShowUpToDateHint();
                     return;
                 }
                 Diag.Info("Manual update check found: latest=" + info.TagName);

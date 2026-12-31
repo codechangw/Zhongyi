@@ -54,7 +54,7 @@
 
 - 更新只查询固定仓库 `codechangw/Zhongyi` 的 GitHub `releases/latest`。`UpdateService.ParseLatestRelease` 仅在 tag 版本高于当前程序集版本时返回更新信息，并取名为 `Zhongyi.exe` 的资产链接与大小；draft/prerelease 忽略。
 - `AppSettings.CheckUpdates` 默认 `true`，旧配置缺失字段时也默认开启。`TrayApp` 只在启动时开关为开启的情况下后台检查一次；关闭时不得发起检查请求。检查失败只写诊断日志，不影响启动和翻译；发现更新才通过 `WM_APP_UPDATE_AVAILABLE` 在 UI 线程弹出是否更新的确认。
-- 设置页更新开关右侧的“检查更新”按钮用于手动检测：点击时按钮进入“检查中…”禁用态，`TrayApp.CheckForUpdatesManuallyAsync` 复用同一 `UpdateService.CheckForUpdateAsync`；已是最新、发现新版本（确认后沿用自动更新流程）或失败都要给出明确提示，关闭设置页时取消未完成的检查。
+- 设置页更新开关右侧的“检查更新”按钮用于手动检测：点击时按钮进入“检查中…”禁用态，`TrayApp.CheckForUpdatesManuallyAsync` 复用同一 `UpdateService.CheckForUpdateAsync`。发现新版本时确认后沿用自动更新流程，失败时弹窗提示；**已是最新时不要弹窗**，改为在按钮上方显示绿色提示“已是最新版”，3 秒后由 `SettingsForm` 的计时器自动清除。关闭设置页时取消未完成的检查并停止提示计时器。
 - 用户确认后下载到 `Application.ExecutablePath + ".new"`，必须先通过 `UpdateService.ValidateDownloadedExecutable` 的大小与程序集版本校验；随后 `UpdateService.StartUpdater` 写临时 PowerShell 脚本，等待旧进程退出、备份并在失败时回滚、替换 exe 后重启。测试更新流程时必须用临时目录里的 dummy exe，不要替换真实的 `dist\Zhongyi.exe` 或正在运行的程序。
 - Windows 上旧进程刚退出后，目标 exe 仍可能被文件系统或安全软件短暂占用；更新脚本复制替换文件时必须使用重试循环，并确保回滚和清理同样容错。
 
