@@ -151,6 +151,7 @@ namespace Zhongyi
                     }
                 }
                 ValidatePreparedExecutable(info);
+                SuppressUpdaterConsoleWindow();
             }
             catch (OperationCanceledException)
             {
@@ -189,6 +190,52 @@ namespace Zhongyi
             {
                 throw new UpdateException("更新包中的程序版本与发布版本不一致（实际 " +
                                           FormatVersion(actual) + "，期望 " + FormatVersion(info.Version) + "）。");
+            }
+        }
+
+        private static string UpdaterExecutablePath()
+        {
+            string storage = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Onova", EntryAssemblyName());
+            return Path.Combine(storage, EntryAssemblyName() + ".Updater.exe");
+        }
+
+        // Onova 自带的外部助手是控制台程序，而 Onova 用 ShellExecute 启动它，
+        // CreateNoWindow 不起作用。把解压出的 PE 子系统从 CUI(3) 改成 GUI(2)，
+        // 让它像 WinExe 一样不分配控制台窗口；它只依赖文件日志，不依赖控制台。
+        private static void SuppressUpdaterConsoleWindow()
+        {
+            string path = UpdaterExecutablePath();
+            try
+            {
+                if (!File.Exists(path)) return;
+                byte[] bytes = File.ReadAllBytes(path);
+                if (bytes.Length < 0x100 || bytes[0] != 0x4D || bytes[1] != 0x5A) return;
+                int peOffset = BitConverter.ToInt32(bytes, 0x3C);
+                if (peOffset <= 0 || peOffset + 24 + 70 > bytes.Length) return;
+                if (bytes[peOffset] != 0x50 || bytes[peOffset + 1] != 0x45 ||
+                    bytes[peOffset + 2] != 0 || bytes[peOffset + 3] != 0) return;
+                int optionalHeader = peOffset + 24;
+                ushort magic = BitConverter.ToUInt16(bytes, optionalHeader);
+                if (magic != 0x10B) return; // Onova.Updater.exe 是 PE32；其他格式不处理。
+                int subsystemOffset = optionalHeader + 68;
+                ushort subsystem = BitConverter.ToUInt16(bytes, subsystemOffset);
+                if (subsystem == 2) return; // 已经是 IMAGE_SUBSYSTEM_WINDOWS_GUI。
+                if (subsystem != 3)
+                {
+                    Diag.Warn("Unexpected Onova updater subsystem: " + subsystem.ToString(CultureInfo.InvariantCulture));
+                    return;
+                }
+                bytes[subsystemOffset] = 2;
+                bytes[subsystemOffset + 1] = 0;
+                File.WriteAllBytes(path, bytes);
+                Diag.Info("Onova updater console window suppressed");
+            }
+            catch (Exception ex)
+            {
+                // 隐藏窗口失败不应阻止更新，最坏情况下仍是可用的控制台更新器。
+                Diag.Warn("Unable to suppress Onova updater console window: " + ex.Message);
             }
         }
 

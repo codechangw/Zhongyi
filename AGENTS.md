@@ -56,6 +56,7 @@
 - `AppSettings.CheckUpdates` 默认 `true`，旧配置缺失字段时也默认开启。`TrayApp` 只在启动时开关为开启的情况下后台检查一次；关闭时不得发起检查请求。检查失败只写诊断日志，不影响启动和翻译；发现更新才通过 `WM_APP_UPDATE_AVAILABLE` 在 UI 线程弹出是否更新的确认。
 - 设置页更新开关右侧的“检查更新”按钮用于手动检测：点击时按钮进入“检查中…”禁用态，`TrayApp.CheckForUpdatesManuallyAsync` 复用同一 `UpdateService.CheckForUpdateAsync`。发现新版本时确认后沿用自动更新流程，失败时弹窗提示；**已是最新时不要弹窗**，改为在按钮上方显示绿色提示“已是最新版”，3 秒后由 `SettingsForm` 的计时器自动清除。关闭设置页时取消未完成的检查并停止提示计时器。
 - 用户确认后 `UpdateService.PrepareUpdateAsync` 让 Onova 下载并解压到 `%LOCALAPPDATA%\Onova\<入口程序集名>\<版本>\`，随后校验解压出的 exe 程序集版本；`LaunchUpdater` 才启动 Onova 自带的外部助手（从 Onova 程序集嵌入资源释放到 Onova 存储目录）等待旧进程退出、覆盖单文件 exe 并重启。不要再改回 PowerShell 脚本或手工下载 `Zhongyi.exe.new`。
+- Onova 自带的 `Onova.Updater.exe` 是控制台子系统程序，且 Onova 用 `UseShellExecute=true` 启动它，`CreateNoWindow` 无效会短暂弹出 cmd 窗口。`PrepareUpdateAsync` 在校验后把解压出的 `%LOCALAPPDATA%\Onova\<入口程序集名>\<入口程序集名>.Updater.exe` 的 PE 子系统从 CUI(3) 改成 GUI(2)，实现无窗口更新；更新 Onova 版本后必须确认该 PE 仍是 PE32，并实测更新仍能成功。
 - Onova 与全部运行时依赖位于 `lib/onova/*.dll`，由 `build.ps1` 用 `/resource:...,Zhongyi.Embedded.<文件名>` 嵌入单文件 exe，由 `src/EmbeddedAssemblies.cs` 注册 `AssemblyResolve` 加载；`Program.Main` 第一行必须在任何 Onova 类型被 JIT 前调用 `EmbeddedAssemblies.Install()`。不要删掉 `lib/onova` 或把 DLL 放到 exe 旁边。
 - `UpdateService` 的静态构造函数必须在 Onova 的 HttpClient 初始化前启用 TLS 1.2，否则旧版 .NET Framework 上检查会报“发送请求时出错”。
 - `build.ps1` 同时生成 `dist/Zhongyi-update-<版本>.zip`（根目录只含 `Zhongyi.exe`，已加入 `.gitignore`）。发布时必须同时上传独立 `Zhongyi.exe` 与该 zip；zip 内程序文件名必须保持 `Zhongyi.exe`，用户重命名 exe 后 Onova 无法替换。测试更新必须用临时目录中的旧版本 exe，不要替换真实的 `dist\Zhongyi.exe` 或正在运行的程序。

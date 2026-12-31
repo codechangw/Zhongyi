@@ -2,7 +2,7 @@
 
 Windows 10/11 上的轻量 AI 翻译工具：在任意应用里选中文字，连按两次触发快捷键（默认 `Ctrl+C`），译文就近弹出；也可以直接编辑原文、从托盘手动输入或翻译剪贴板。基于 DeepSeek，单文件约 1.7 MB，仅依赖系统自带的 .NET Framework 4.8。
 
-当前版本：**v1.13.1** · [下载最新版](https://github.com/codechangw/Zhongyi/releases/latest/download/Zhongyi.exe) · [GitHub Releases](https://github.com/codechangw/Zhongyi/releases)
+当前版本：**v1.13.2** · [下载最新版](https://github.com/codechangw/Zhongyi/releases/latest/download/Zhongyi.exe) · [GitHub Releases](https://github.com/codechangw/Zhongyi/releases)
 
 ![深色浮窗](docs/popup-dark.png)
 
