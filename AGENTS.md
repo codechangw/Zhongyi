@@ -55,6 +55,7 @@
 - 更新只查询固定仓库 `codechangw/Zhongyi` 的 GitHub `releases/latest`。`UpdateService.ParseLatestRelease` 仅在 tag 版本高于当前程序集版本时返回更新信息，并取名为 `Zhongyi.exe` 的资产链接与大小；draft/prerelease 忽略。
 - `AppSettings.CheckUpdates` 默认 `true`，旧配置缺失字段时也默认开启。`TrayApp` 只在启动时开关为开启的情况下后台检查一次；关闭时不得发起检查请求。检查失败只写诊断日志，不影响启动和翻译；发现更新才通过 `WM_APP_UPDATE_AVAILABLE` 在 UI 线程弹出是否更新的确认。
 - 用户确认后下载到 `Application.ExecutablePath + ".new"`，必须先通过 `UpdateService.ValidateDownloadedExecutable` 的大小与程序集版本校验；随后 `UpdateService.StartUpdater` 写临时 PowerShell 脚本，等待旧进程退出、备份并在失败时回滚、替换 exe 后重启。测试更新流程时必须用临时目录里的 dummy exe，不要替换真实的 `dist\Zhongyi.exe` 或正在运行的程序。
+- Windows 上旧进程刚退出后，目标 exe 仍可能被文件系统或安全软件短暂占用；更新脚本复制替换文件时必须使用重试循环，并确保回滚和清理同样容错。
 
 ## 版本、文档与发布
 
