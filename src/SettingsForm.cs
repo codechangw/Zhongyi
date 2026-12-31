@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Zhongyi
@@ -79,6 +80,11 @@ namespace Zhongyi
         private const int ThemeY = 546;
         private const int AutoStartY = 594;
         private const int CheckUpdatesX = 246;
+        private const int CheckUpdatesW = 150;
+        private const int CheckUpdatesButtonX = 402;
+        private const int CheckUpdatesButtonY = AutoStartY - 2;
+        private const int CheckUpdatesButtonW = 110;
+        private const int CheckUpdatesButtonH = 30;
         private const int InfoY = 638;
         private const int InfoH = 18;
 
@@ -86,6 +92,7 @@ namespace Zhongyi
         private static readonly string[] ThemeLabels = new string[] { "跟随系统", "浅色", "深色" };
 
         private readonly Func<AppSettings, string> _applySettings;
+        private readonly Func<SettingsForm, CancellationToken, Task> _checkUpdatesAction;
         private readonly AppSettings _initial;
         private readonly ToolTip _tips;
         private readonly BufferedPanel _contentPanel;
@@ -104,6 +111,7 @@ namespace Zhongyi
         private readonly ThemedCheckBox _showUsageCheck;
         private readonly ThemedCheckBox _autoStartCheck;
         private readonly ThemedCheckBox _checkUpdatesCheck;
+        private readonly ThemeButton _checkUpdatesButton;
         private readonly HotkeyField _hotkeyField;
         private readonly ThemeDropDown _sourceFontDropDown;
         private readonly ThemeDropDown _sourceSizeDropDown;
@@ -134,16 +142,20 @@ namespace Zhongyi
         private bool _closing;
         private bool _focusDone;
         private CancellationTokenSource _testCts;
+        private CancellationTokenSource _updateCheckCts;
+        private bool _checkUpdatesBusy;
         private int _formWidth;
         private int _headerHeight;
         private int _footerHeight;
         private int _footerTop;
 
-        public SettingsForm(AppSettings initial, Palette palette, Icon appIcon, Func<AppSettings, string> applySettings)
+        public SettingsForm(AppSettings initial, Palette palette, Icon appIcon, Func<AppSettings, string> applySettings,
+            Func<SettingsForm, CancellationToken, Task> checkUpdatesAction = null)
             : base(palette, 14, false)
         {
             _initial = initial == null ? AppSettings.CreateDefault() : initial.Clone();
             _applySettings = applySettings;
+            _checkUpdatesAction = checkUpdatesAction;
             _target = Languages.Get(_initial.Target).Code;
             _themeMode = Themes.NormalizeMode(_initial.Theme);
 
@@ -304,9 +316,21 @@ namespace Zhongyi
 
             _checkUpdatesCheck = new ThemedCheckBox(palette, palette.Window, "启动时检查更新");
             _checkUpdatesCheck.Checked = _initial.CheckUpdates;
-            _checkUpdatesCheck.Bounds = ContentRect(CheckUpdatesX, AutoStartY, XRight - CheckUpdatesX, 26);
+            _checkUpdatesCheck.Bounds = ContentRect(CheckUpdatesX, AutoStartY, CheckUpdatesW, 26);
             _contentPanel.Controls.Add(_checkUpdatesCheck);
             _tips.SetToolTip(_checkUpdatesCheck, "开启后，每次启动时在后台检查 GitHub 最新版本；发现新版本会询问是否自动更新。关闭后不检查更新。");
+
+            _checkUpdatesButton = new ThemeButton(palette, palette.Window, ButtonKind.Secondary);
+            _checkUpdatesButton.Text = "检查更新";
+            _checkUpdatesButton.AccessibleName = "检查更新";
+            _checkUpdatesButton.Font = _chipFont;
+            _checkUpdatesButton.Glyph = Glyphs.Refresh;
+            _checkUpdatesButton.GlyphSize = 12.5f;
+            _checkUpdatesButton.CornerRadius = 10f;
+            _checkUpdatesButton.Bounds = ContentRect(CheckUpdatesButtonX, CheckUpdatesButtonY, CheckUpdatesButtonW, CheckUpdatesButtonH);
+            _checkUpdatesButton.Click += CheckUpdatesClicked;
+            _contentPanel.Controls.Add(_checkUpdatesButton);
+            _tips.SetToolTip(_checkUpdatesButton, "立即检查 GitHub 是否有新版本");
 
             // --- Footer -----------------------------------------------------
             _saveButton = new ThemeButton(palette, palette.Window, ButtonKind.Primary);
@@ -389,6 +413,7 @@ namespace Zhongyi
             }
             _autoStartCheck.TabIndex = order++;
             _checkUpdatesCheck.TabIndex = order++;
+            _checkUpdatesButton.TabIndex = order++;
         }
 
         private int ChipWidth(string text)
@@ -686,6 +711,45 @@ namespace Zhongyi
             _showKeyButton.AccessibleName = _apiKeyField.Password ? "显示 API Key" : "隐藏 API Key";
         }
 
+        private async void CheckUpdatesClicked(object sender, EventArgs e)
+        {
+            if (_checkUpdatesBusy || _closing || _checkUpdatesAction == null) return;
+            _checkUpdatesBusy = true;
+            CancellationTokenSource cts = new CancellationTokenSource();
+            _updateCheckCts = cts;
+            SetUpdateCheckBusy(true);
+            try
+            {
+                await _checkUpdatesAction(this, cts.Token);
+            }
+            catch (Exception ex)
+            {
+                Diag.Warn("Manual update check callback failed: " + ex.Message);
+            }
+            finally
+            {
+                if (ReferenceEquals(_updateCheckCts, cts)) _updateCheckCts = null;
+                try { cts.Dispose(); } catch { }
+                _checkUpdatesBusy = false;
+                if (!_closing && !IsDisposed) SetUpdateCheckBusy(false);
+            }
+        }
+
+        private void SetUpdateCheckBusy(bool busy)
+        {
+            if (_checkUpdatesButton == null) return;
+            _checkUpdatesButton.Enabled = !busy;
+            _checkUpdatesButton.Text = busy ? "检查中…" : "检查更新";
+            _checkUpdatesButton.AccessibleName = busy ? "正在检查更新" : "检查更新";
+            _tips.SetToolTip(_checkUpdatesButton, busy ? "正在检查 GitHub 是否有新版本…" : "立即检查 GitHub 是否有新版本");
+        }
+
+        private void CancelUpdateCheck()
+        {
+            if (_updateCheckCts == null) return;
+            try { _updateCheckCts.Cancel(); } catch { }
+        }
+
         private void ConnectionFieldChanged(object sender, EventArgs e)
         {
             if (_testing) CancelTest();
@@ -959,6 +1023,7 @@ namespace Zhongyi
         {
             _closing = true;
             CancelTest();
+            CancelUpdateCheck();
             base.OnFormClosing(e);
         }
 
@@ -967,6 +1032,7 @@ namespace Zhongyi
             if (disposing)
             {
                 CancelTest();
+                CancelUpdateCheck();
                 try { _tips.Dispose(); } catch { }
             }
             base.Dispose(disposing);

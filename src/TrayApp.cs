@@ -287,24 +287,80 @@ namespace Zhongyi
             }
         }
 
-        // 在 UI 线程弹出更新确认框；确认后进入下载与自动更新流程。
-        private void OnUpdateAvailable()
+        private static string BuildUpdatePrompt(UpdateInfo info)
+        {
+            string current = UpdateService.FormatVersion(UpdateService.CurrentVersion);
+            return "发现新版本 " + info.TagName + "（当前版本 v" + current + "）。\n\n是否立即更新？\n点击“是”后将自动下载并替换当前程序，完成后自动重启。";
+        }
+
+        // 在 UI 线程弹出启动检查的更新确认框；确认后进入下载与自动更新流程。
+        private async void OnUpdateAvailable()
         {
             UpdateInfo info = _pendingUpdate;
             if (info == null || _exiting || _updateInProgress) return;
-            string current = UpdateService.FormatVersion(UpdateService.CurrentVersion);
-            string message = "发现新版本 " + info.TagName + "（当前版本 v" + current + "）。\n\n是否立即更新？\n点击“是”后将自动下载并替换当前程序，完成后自动重启。";
-            DialogResult answer = MessageBox.Show(message, "中意 · 检查更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
+            DialogResult answer = MessageBox.Show(BuildUpdatePrompt(info), "中意 · 检查更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
             if (answer != DialogResult.Yes)
             {
                 Diag.Info("Update declined: latest=" + info.TagName);
                 return;
             }
-            StartUpdateDownload(info);
+            await StartUpdateDownloadAsync(info);
+        }
+
+        // 设置页“检查更新”按钮：主动查询最新 Release，给出明确的新版本/已是最新/失败提示。
+        private async Task CheckForUpdatesManuallyAsync(SettingsForm owner, CancellationToken cancellationToken)
+        {
+            if (_exiting) return;
+            if (_updateInProgress)
+            {
+                try { MessageBox.Show(owner, "更新正在进行中，请稍候…", "中意 · 检查更新", MessageBoxButtons.OK, MessageBoxIcon.Information); } catch { }
+                return;
+            }
+            try
+            {
+                Diag.Info("Manual update check requested");
+                UpdateInfo info = await UpdateService.CheckForUpdateAsync(UpdateService.CurrentVersion, cancellationToken);
+                if (_exiting || owner == null || owner.IsDisposed) return;
+                if (info == null)
+                {
+                    Diag.Info("Manual update check completed: up to date");
+                    MessageBox.Show(owner, "当前已是最新版本（v" + UpdateService.FormatVersion(UpdateService.CurrentVersion) + "）。",
+                        "中意 · 检查更新", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                Diag.Info("Manual update check found: latest=" + info.TagName);
+                DialogResult answer = MessageBox.Show(owner, BuildUpdatePrompt(info), "中意 · 检查更新",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
+                if (answer != DialogResult.Yes)
+                {
+                    Diag.Info("Manual update declined: latest=" + info.TagName);
+                    return;
+                }
+                Diag.Info("Manual update accepted: latest=" + info.TagName);
+                if (_exiting || owner.IsDisposed) return;
+                await StartUpdateDownloadAsync(info);
+            }
+            catch (OperationCanceledException)
+            {
+                Diag.Info("Manual update check canceled");
+            }
+            catch (Exception ex)
+            {
+                Diag.Warn("Manual update check failed: " + ex.Message);
+                if (_exiting || owner == null || owner.IsDisposed) return;
+                try
+                {
+                    string detail = ex is UpdateException ? ex.Message : "检查更新失败：" + ex.Message;
+                    MessageBox.Show(owner, detail, "中意 · 检查更新", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch
+                {
+                }
+            }
         }
 
         // 下载到程序同目录的 .new 文件并校验，然后启动独立脚本等待本进程退出后替换并重启。
-        private async void StartUpdateDownload(UpdateInfo info)
+        private async Task StartUpdateDownloadAsync(UpdateInfo info)
         {
             if (_updateInProgress || _exiting) return;
             _updateInProgress = true;
@@ -944,7 +1000,7 @@ namespace Zhongyi
                 _settingsForm.Activate();
                 return;
             }
-            SettingsForm form = new SettingsForm(_settings.Clone(), _palette, _appIcon, ApplySettingsFromDialog);
+            SettingsForm form = new SettingsForm(_settings.Clone(), _palette, _appIcon, ApplySettingsFromDialog, CheckForUpdatesManuallyAsync);
             _settingsForm = form;
             form.FormClosed += delegate
             {
