@@ -294,7 +294,7 @@ namespace Zhongyi
             if (info == null || _exiting || _updateInProgress) return;
             string current = UpdateService.FormatVersion(UpdateService.CurrentVersion);
             string message = "发现新版本 " + info.TagName + "（当前版本 v" + current + "）。\n\n是否立即更新？\n点击“是”后将自动下载并替换当前程序，完成后自动重启。";
-            DialogResult answer = MessageBox.Show(message, "中译 · 检查更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
+            DialogResult answer = MessageBox.Show(message, "中意 · 检查更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
             if (answer != DialogResult.Yes)
             {
                 Diag.Info("Update declined: latest=" + info.TagName);
@@ -315,7 +315,7 @@ namespace Zhongyi
             try
             {
                 Diag.Info("Update download started: latest=" + info.TagName + ", bytes=" + info.AssetSize.ToString());
-                Notify("中译正在更新", "正在下载 " + info.TagName + "…", ToolTipIcon.Info);
+                Notify("中意正在更新", "正在下载 " + info.TagName + "…", ToolTipIcon.Info);
                 try
                 {
                     if (File.Exists(newPath)) File.Delete(newPath);
@@ -347,7 +347,7 @@ namespace Zhongyi
                         ? "程序所在目录没有写入权限。请把 Zhongyi.exe 移到可写目录，或从 GitHub Releases 手动下载最新版本。"
                         : ex.Message;
                     MessageBox.Show("自动更新失败：" + detail + "\n\n请稍后重试，或从 GitHub Releases 手动下载最新版本。",
-                        "中译 · 更新失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        "中意 · 更新失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 catch
                 {
@@ -424,15 +424,15 @@ namespace Zhongyi
             string text;
             if (_settings.DoubleCopy)
             {
-                text = "中译 · 选中文字后连按两次 " + TriggerName + " 翻译";
+                text = "中意 · 选中文字后连按两次 " + TriggerName + " 翻译";
             }
             else if (!string.IsNullOrEmpty(_settings.Hotkey))
             {
-                text = "中译 · 选中文字后按 " + _settings.Hotkey + " 翻译";
+                text = "中意 · 选中文字后按 " + _settings.Hotkey + " 翻译";
             }
             else
             {
-                text = "中译 · 点击托盘菜单翻译剪贴板";
+                text = "中意 · 点击托盘菜单翻译剪贴板";
             }
             if (text.Length > 62) text = text.Substring(0, 62);
             return text;
@@ -491,7 +491,7 @@ namespace Zhongyi
             ToolStripMenuItem settings = MenuItem("设置…");
             settings.Click += delegate { OpenSettings(); };
 
-            ToolStripMenuItem exit = MenuItem("退出中译");
+            ToolStripMenuItem exit = MenuItem("退出中意");
             exit.Click += delegate { BeginExit(); };
 
             menu.Items.Add(lastRecord);
@@ -845,7 +845,7 @@ namespace Zhongyi
                 if (_settings.DoubleCopy) readyText = "选中文字后连按两次 " + TriggerName + " 即可翻译。";
                 else if (!string.IsNullOrEmpty(_settings.Hotkey)) readyText = "选中文字后按 " + _settings.Hotkey + " 即可翻译。";
                 else readyText = "点击托盘菜单中的“翻译剪贴板”即可开始。";
-                Notify("中译已就绪", readyText, ToolTipIcon.Info);
+                Notify("中意已就绪", readyText, ToolTipIcon.Info);
             }
             return null;
         }
@@ -915,14 +915,14 @@ namespace Zhongyi
                 File.WriteAllText(targetPath, report, new UTF8Encoding(false));
                 Diag.Info("Diagnostics exported: bytes=" + new FileInfo(targetPath).Length.ToString());
                 MessageBox.Show("诊断日志已保存：\n" + targetPath + "\n\n请把这个文件发给开发者。",
-                    "中译", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    "中意", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
                 Diag.Exception("Diagnostics export failed", ex);
                 try
                 {
-                    MessageBox.Show("导出诊断日志失败：\n" + ex.Message, "中译", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("导出诊断日志失败：\n" + ex.Message, "中意", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 catch
                 {
@@ -1256,7 +1256,7 @@ namespace Zhongyi
             if (!_translationCache.TryGetMostRecent(out record))
             {
                 Diag.Info("Tray: open last translation skipped: no record");
-                Notify("中译", "还没有可恢复的翻译记录，请先翻译一段文字。", ToolTipIcon.Info);
+                Notify("中意", "还没有可恢复的翻译记录，请先翻译一段文字。", ToolTipIcon.Info);
                 return;
             }
             if (_settingsForm != null && _settingsForm.Visible) return;

@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-- **中译** 是 Windows 10/11 上的轻量 AI 桌面翻译工具：C# 5 + WinForms，单 exe，无第三方依赖。
+- **中意** 是 Windows 10/11 上的轻量 AI 桌面翻译工具：C# 5 + WinForms，单 exe，无第三方依赖。
 - 运行时仅依赖系统自带的 .NET Framework 4.8；编译使用框架自带的 `csc.exe`，不需要 .NET SDK、Visual Studio 或 NuGet。
 - 主要源码在 `src/`：`PopupForm.cs`（翻译浮窗）、`TrayApp.cs`（托盘/热键/设置应用）、`SettingsForm.cs`、`Settings.cs`、`DeepSeekClient.cs`、`StructuredResponse.cs`、`UpdateService.cs`（更新检查与替换）、`Controls.cs`、`Theme.cs`、`AppFonts.cs` 等。
 - 没有正式测试工程或包管理配置。用户配置与日志默认在 `%LOCALAPPDATA%\Zhongyi\`，不属于仓库。

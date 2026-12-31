@@ -208,8 +208,8 @@ namespace Zhongyi
             if (savedResultHeightLogical > 0) _resultBoxHeightOverridePx = Dpi.S(savedResultHeightLogical);
             if (appIcon != null) Icon = appIcon;
 
-            Text = "中译";
-            AccessibleName = "中译翻译窗口";
+            Text = "中意";
+            AccessibleName = "中意翻译窗口";
             ShowInTaskbar = false;
             TopMost = true;
             KeyPreview = true;
@@ -2304,9 +2304,9 @@ namespace Zhongyi
                 Drawing.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
             int titleX = padX + markSize + Dpi.S(8);
-            Size titleSize = Drawing.Measure(g, "中译", _titleFont);
+            Size titleSize = Drawing.Measure(g, "中意", _titleFont);
             Rectangle titleRect = new Rectangle(titleX, _headerTop, Math.Max(1, _pinButton.Left - titleX), _headerH);
-            TextRenderer.DrawText(g, "中译", _titleFont, titleRect, Palette.Text,
+            TextRenderer.DrawText(g, "中意", _titleFont, titleRect, Palette.Text,
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
 
             int targetX = titleX + titleSize.Width + Dpi.S(8);

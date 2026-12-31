@@ -350,7 +350,7 @@ namespace Zhongyi
             sb.AppendLine("    Write-UpdateLog ('Update failed: ' + $_.Exception.Message)");
             sb.AppendLine("    try {");
             sb.AppendLine("        Add-Type -AssemblyName System.Windows.Forms");
-            sb.AppendLine("        [System.Windows.Forms.MessageBox]::Show('自动更新失败：' + $_.Exception.Message + \"`n`n请从 GitHub Releases 手动下载最新版本。\", '中译更新失败', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null");
+            sb.AppendLine("        [System.Windows.Forms.MessageBox]::Show('自动更新失败：' + $_.Exception.Message + \"`n`n请从 GitHub Releases 手动下载最新版本。\", '中意更新失败', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null");
             sb.AppendLine("    } catch { }");
             sb.AppendLine("} finally {");
             sb.AppendLine("    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue");

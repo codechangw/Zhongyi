@@ -48,7 +48,7 @@ namespace Zhongyi
                 Diag.Debug("Unable to inspect session marker: " + ex.Message);
             }
 
-            Diag.Info("========== 中译启动 ==========");
+            Diag.Info("========== 中意启动 ==========");
             Diag.Info("version=" + Ui.Version +
                       " assembly=" + AssemblyVersion() +
                       " os=" + Environment.OSVersion.VersionString +
@@ -100,7 +100,7 @@ namespace Zhongyi
         public static string BuildReport(AppSettings settings)
         {
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("中译诊断日志 / Zhongyi diagnostics");
+            sb.AppendLine("中意诊断日志 / Zhongyi diagnostics");
             sb.AppendLine("说明: 本文件用于排查自动退出、快捷键取词和翻译显示问题；包含环境、设置摘要、近期 Windows 崩溃事件与日志，不会包含 API Key。");
             sb.AppendLine("生成时间: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss zzz"));
             sb.AppendLine("程序版本: " + Ui.Version + " (assembly " + AssemblyVersion() + ")");

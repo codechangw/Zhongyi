@@ -113,10 +113,10 @@ namespace Zhongyi
                 Diag.Exception("Fatal startup/runtime error", ex);
                 try
                 {
-                    MessageBox.Show("中译启动失败或意外停止：\n" + ex.Message +
+                    MessageBox.Show("中意启动失败或意外停止：\n" + ex.Message +
                                     "\n\n诊断日志已保存到：\n" + SettingsStore.LogPath +
-                                    "\n\n请重新启动中译后，从托盘菜单“导出诊断日志…”导出并发送给开发者。",
-                        "中译", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                    "\n\n请重新启动中意后，从托盘菜单“导出诊断日志…”导出并发送给开发者。",
+                        "中意", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 catch
                 {
@@ -198,16 +198,16 @@ namespace Zhongyi
                 string message;
                 if (fatal)
                 {
-                    message = "中译遇到严重错误，即将退出。\n\n" + summary +
+                    message = "中意遇到严重错误，即将退出。\n\n" + summary +
                               "\n\n诊断日志已保存到：\n" + logPath +
-                              "\n\n请重新启动中译，右键托盘图标 →“导出诊断日志…”，把生成的文件发给开发者。";
+                              "\n\n请重新启动中意，右键托盘图标 →“导出诊断日志…”，把生成的文件发给开发者。";
                 }
                 else
                 {
-                    message = "中译遇到一个错误，已记录诊断日志。\n\n" + summary +
+                    message = "中意遇到一个错误，已记录诊断日志。\n\n" + summary +
                               "\n\n程序会尝试继续运行；如果问题反复出现，请右键托盘图标 →“导出诊断日志…”，把生成的文件发给开发者。";
                 }
-                MessageBox.Show(message, "中译", MessageBoxButtons.OK, fatal ? MessageBoxIcon.Error : MessageBoxIcon.Warning);
+                MessageBox.Show(message, "中意", MessageBoxButtons.OK, fatal ? MessageBoxIcon.Error : MessageBoxIcon.Warning);
             }
             catch
             {

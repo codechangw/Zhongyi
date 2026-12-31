@@ -148,8 +148,8 @@ namespace Zhongyi
             _themeMode = Themes.NormalizeMode(_initial.Theme);
 
             ShowInTaskbar = true;
-            Text = "中译设置";
-            AccessibleName = "中译设置";
+            Text = "中意设置";
+            AccessibleName = "中意设置";
             BackColor = palette.Window;
             Font = Ui.Body(13f);
             if (appIcon != null) Icon = appIcon;
@@ -252,7 +252,7 @@ namespace Zhongyi
             _triggerField.Value = _initial.TriggerHotkey;
             _triggerField.Bounds = ContentRect(TriggerX, TriggerY, TriggerW, TriggerH);
             _contentPanel.Controls.Add(_triggerField);
-            _tips.SetToolTip(_triggerField, "连按两次此快捷键触发翻译。默认 Ctrl+C 通过复制检测，不占用复制键；改成其他组合键后由中译独占，单次按下不会传给其他程序。");
+            _tips.SetToolTip(_triggerField, "连按两次此快捷键触发翻译。默认 Ctrl+C 通过复制检测，不占用复制键；改成其他组合键后由中意独占，单次按下不会传给其他程序。");
 
             _followCheck = new ThemedCheckBox(palette, palette.Window, "跟随选中位置");
             _followCheck.Checked = _initial.FollowSelection;
@@ -620,7 +620,7 @@ namespace Zhongyi
 
             int textX = Dpi.S(XLeft + 38);
             Rectangle titleRect = new Rectangle(textX, Dpi.S(14), Dpi.S(380), Dpi.S(28));
-            TextRenderer.DrawText(g, "中译设置", _titleFont, titleRect, Palette.Text,
+            TextRenderer.DrawText(g, "中意设置", _titleFont, titleRect, Palette.Text,
                 Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             Rectangle subtitleRect = new Rectangle(textX, Dpi.S(43), Dpi.S(420), Dpi.S(18));
             TextRenderer.DrawText(g, "选中文字，连按两次快捷键即可翻译", _subtitleFont, subtitleRect, Palette.TextMuted,
@@ -643,7 +643,7 @@ namespace Zhongyi
                 }
                 else
                 {
-                    TextRenderer.DrawText(g, "中译 " + Ui.Version, _footerFont, footerRect, Palette.TextMuted,
+                    TextRenderer.DrawText(g, "中意 " + Ui.Version, _footerFont, footerRect, Palette.TextMuted,
                         Drawing.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 }
             }
