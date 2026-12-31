@@ -53,7 +53,7 @@ function New-IconPng([int]$size, [string]$path) {
     $g.DrawPath($borderPen, $shape)
 
     # Typographic glyph, centered by its actual outline bounds.
-    $glyphChar = [string][char]0x8BD1
+    $glyphChar = [string][char]0x610F
     $family = New-Object System.Drawing.FontFamily('Microsoft YaHei UI')
     $glyph = New-Object System.Drawing.Drawing2D.GraphicsPath
     $em = [single]($size * 0.62)

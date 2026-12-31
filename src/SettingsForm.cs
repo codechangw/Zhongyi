@@ -660,7 +660,7 @@ namespace Zhongyi
             int markY = Dpi.S(20);
             RectangleF markRect = new RectangleF(markX, markY, markSize, markSize);
             Drawing.FillRoundGradient(g, Palette.AccentStart, Palette.AccentEnd, markRect, Dpi.SF(8f));
-            TextRenderer.DrawText(g, "译", _markFont, Rectangle.Round(markRect), Palette.AccentText,
+            TextRenderer.DrawText(g, "意", _markFont, Rectangle.Round(markRect), Palette.AccentText,
                 Drawing.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
             int textX = Dpi.S(XLeft + 38);
